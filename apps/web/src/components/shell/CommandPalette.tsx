@@ -1,0 +1,160 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Search, ArrowRight } from "lucide-react";
+
+interface PaletteItem {
+  label: string;
+  section: string;
+  href: string;
+}
+
+export function CommandPalette({
+  activeProjectId,
+  isAdmin,
+}: {
+  activeProjectId?: string;
+  isAdmin?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const router = useRouter();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const base: PaletteItem[] = [
+      { label: "All Projects", section: "Workspace", href: "/projects" },
+      { label: "Settings & Sessions", section: "Account", href: "/settings" },
+      { label: "Design System Tokens", section: "Reference", href: "/design-system" },
+    ];
+    if (isAdmin) {
+      base.push({ label: "Admin: Users, Access & Usage", section: "Admin", href: "/admin" });
+    }
+    if (activeProjectId) {
+      base.unshift(
+        {
+          label: "Project Functional Brief",
+          section: "Active Project",
+          href: `/projects/${activeProjectId}`,
+        },
+        {
+          label: "Functional Q&A Split-Pane",
+          section: "Active Project",
+          href: `/projects/${activeProjectId}/qa`,
+        },
+        {
+          label: "Enhancement Impact Analysis",
+          section: "Active Project",
+          href: `/projects/${activeProjectId}/impact`,
+        },
+        {
+          label: "Knowledge Explorer & Graph",
+          section: "Active Project",
+          href: `/projects/${activeProjectId}/knowledge`,
+        },
+        {
+          label: "Documentation (DOCX / PDF)",
+          section: "Active Project",
+          href: `/projects/${activeProjectId}/documents`,
+        },
+        {
+          label: "Ingestion Runs & Progress",
+          section: "Active Project",
+          href: `/projects/${activeProjectId}/ingestion`,
+        }
+      );
+    }
+    return base;
+  }, [activeProjectId, isAdmin]);
+
+  const filtered = items.filter((item) =>
+    `${item.section} ${item.label}`.toLowerCase().includes(query.trim().toLowerCase())
+  );
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="hidden h-8 items-center gap-2 rounded-control border border-border bg-surface-subtle px-2.5 text-[12px] text-text-secondary hover:text-text sm:inline-flex"
+        aria-label="Open command palette"
+      >
+        <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
+        <span>Quick jump</span>
+        <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px]">
+          Ctrl+K
+        </kbd>
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-20"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-lg rounded-panel border border-border bg-surface shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+          <Search className="h-4 w-4 text-text-muted" strokeWidth={1.5} />
+          <input
+            autoFocus
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Jump to screen..."
+            aria-label="Jump to screen"
+            className="w-full bg-transparent text-[14px] text-text outline-none placeholder:text-text-muted"
+          />
+        </div>
+        <ul className="max-h-72 overflow-y-auto p-1.5">
+          {filtered.length === 0 ? (
+            <li className="px-3 py-4 text-center text-[13px] text-text-muted">
+              No matching views.
+            </li>
+          ) : (
+            filtered.map((item) => (
+              <li key={item.href}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setQuery("");
+                    router.push(item.href);
+                  }}
+                  className="flex w-full items-center justify-between rounded-control px-3 py-2 text-left text-[13px] text-text hover:bg-surface-subtle"
+                >
+                  <div>
+                    <span className="mr-2 text-[11px] font-medium uppercase tracking-wide text-text-muted">
+                      {item.section}
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 text-text-muted" strokeWidth={1.5} />
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      </div>
+    </div>
+  );
+}

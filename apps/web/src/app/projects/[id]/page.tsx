@@ -1,0 +1,316 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, MessageSquare, FileText, GitBranch } from "lucide-react";
+import { ApiProblemError, apiRequest } from "@/lib/api-client";
+import { shortSha } from "@/lib/utils";
+import { AppShell } from "@/components/shell/AppShell";
+import { Badge, StatusBadge } from "@/components/ui/Badge";
+import { Panel, PanelHeader } from "@/components/ui/Card";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+  NoPermissionState,
+  PartialFailureBanner,
+} from "@/components/ui/StatePanels";
+
+interface EvidenceItem {
+  file_path: string;
+  symbol_name?: string | null;
+  line_start: number;
+  line_end: number;
+  snippet: string;
+}
+
+interface BriefResponse {
+  project_id: string;
+  project_name: string;
+  status: string;
+  analyzed_commit_sha: string | null;
+  analyzed_at: string | null;
+  brief: {
+    purpose?: string;
+    major_capabilities?: string[];
+    key_workflows?: string[];
+    technical_snapshot?: {
+      languages?: string[];
+      frameworks?: string[];
+      file_count?: number;
+      commit_sha?: string;
+      has_fallback_files?: boolean;
+    };
+  };
+  modules: Array<{ title: string; summary: string; evidence: EvidenceItem[] }>;
+  roles: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
+  rules: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
+  entities: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
+  integrations: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
+}
+
+function EvidenceChips({ projectId, items }: { projectId: string; items: EvidenceItem[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {items.slice(0, 3).map((ev, idx) => (
+        <Link
+          key={`${ev.file_path}-${idx}`}
+          href={`/projects/${projectId}/qa?file=${encodeURIComponent(ev.file_path)}&line=${ev.line_start}`}
+          className="inline-flex items-center rounded-control border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-accent hover:underline"
+        >
+          {ev.file_path}:L{ev.line_start}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export default function ProjectBriefPage() {
+  const params = useParams<{ id: string }>();
+  const projectId = params.id;
+
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ["project-brief", projectId],
+    queryFn: () => apiRequest<BriefResponse>(`/projects/${projectId}/brief`),
+    enabled: Boolean(projectId),
+  });
+
+  return (
+    <AppShell projectId={projectId}>
+      {isLoading ? (
+        <LoadingSkeleton rows={5} />
+      ) : error instanceof ApiProblemError && error.status === 403 ? (
+        <NoPermissionState />
+      ) : error ? (
+        <ErrorState
+          detail={error instanceof ApiProblemError ? error.detail : "Failed to load project brief."}
+          onRetry={() => void refetch()}
+        />
+      ) : !data ? (
+        <EmptyState
+          title="Project brief unavailable"
+          description="Run ingestion to generate the brief."
+        />
+      ) : (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-[24px] font-semibold leading-8 text-text">
+                  {data.project_name}
+                </h1>
+                <StatusBadge status={data.status} />
+                <Badge tone="neutral">commit {shortSha(data.analyzed_commit_sha)}</Badge>
+              </div>
+              <p className="prose-measure mt-1 text-[14px] text-text-secondary">
+                {data.brief.purpose ||
+                  "Analyze the repository to populate the functional overview."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/projects/${projectId}/qa`}
+                className="inline-flex h-9 items-center gap-2 rounded-control bg-accent px-3.5 text-[13px] font-medium text-white hover:bg-accent-hover"
+              >
+                <MessageSquare className="h-4 w-4" strokeWidth={1.5} />
+                Ask Q&A
+              </Link>
+              <Link
+                href={`/projects/${projectId}/impact`}
+                className="inline-flex h-9 items-center gap-2 rounded-control border border-border bg-surface px-3.5 text-[13px] font-medium text-text hover:bg-surface-subtle"
+              >
+                <GitBranch className="h-4 w-4" strokeWidth={1.5} />
+                Impact Analysis
+              </Link>
+              <Link
+                href={`/projects/${projectId}/documents`}
+                className="inline-flex h-9 items-center gap-2 rounded-control border border-border bg-surface px-3.5 text-[13px] font-medium text-text hover:bg-surface-subtle"
+              >
+                <FileText className="h-4 w-4" strokeWidth={1.5} />
+                Export Docs
+              </Link>
+            </div>
+          </div>
+
+          {data.brief.technical_snapshot?.has_fallback_files ? (
+            <PartialFailureBanner
+              title="Partial language support detected"
+              detail="Some files used the generic fallback parser rather than framework-specific extractors. Items derived from fallback files are labeled with lower confidence."
+            />
+          ) : null}
+
+          {data.status !== "ready" ? (
+            <EmptyState
+              title="Repository ingestion has not completed"
+              description="Open the ingestion status view to watch progress or start analysis."
+            />
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Panel>
+                <PanelHeader
+                  title="Major Business Capabilities & Workflows"
+                  description="Core capabilities and end-to-end journeys traced from the codebase."
+                />
+                <div className="space-y-4 p-4">
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-text">Capabilities</h3>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[13px] text-text-secondary">
+                      {(data.brief.major_capabilities || []).map((cap, idx) => (
+                        <li key={idx}>{cap}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-text">Key Workflows</h3>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[13px] text-text-secondary">
+                      {(data.brief.key_workflows || []).map((wf, idx) => (
+                        <li key={idx}>{wf}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </Panel>
+
+              <Panel>
+                <PanelHeader
+                  title="Modules & Sub-modules"
+                  description="Detected functional boundaries."
+                />
+                <div className="divide-y divide-border">
+                  {data.modules.map((mod) => (
+                    <div key={mod.title} className="p-4">
+                      <p className="text-[14px] font-semibold text-text">{mod.title}</p>
+                      <p className="mt-0.5 text-[13px] text-text-secondary">{mod.summary}</p>
+                      <EvidenceChips projectId={projectId} items={mod.evidence} />
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+
+              <Panel>
+                <PanelHeader
+                  title="User Roles & Guards"
+                  description="Authorization policies enforced in code."
+                />
+                <div className="divide-y divide-border">
+                  {data.roles.length === 0 ? (
+                    <p className="p-4 text-[13px] text-text-muted">
+                      No explicit role guards extracted.
+                    </p>
+                  ) : (
+                    data.roles.slice(0, 8).map((r, i) => (
+                      <div key={i} className="p-4">
+                        <p className="text-[13px] font-semibold text-text">{r.title}</p>
+                        <p className="mt-0.5 text-[13px] text-text-secondary">{r.summary}</p>
+                        <EvidenceChips projectId={projectId} items={r.evidence} />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Panel>
+
+              <Panel>
+                <PanelHeader
+                  title="Key Business Rules"
+                  description="Validations and constraints enforced at runtime."
+                />
+                <div className="divide-y divide-border">
+                  {data.rules.length === 0 ? (
+                    <p className="p-4 text-[13px] text-text-muted">No business rules extracted.</p>
+                  ) : (
+                    data.rules.slice(0, 8).map((rule, i) => (
+                      <div key={i} className="p-4">
+                        <p className="text-[13px] font-semibold text-text">{rule.title}</p>
+                        <p className="mt-0.5 text-[13px] text-text-secondary">{rule.summary}</p>
+                        <EvidenceChips projectId={projectId} items={rule.evidence} />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Panel>
+
+              <Panel>
+                <PanelHeader
+                  title="Data Model Overview"
+                  description="Business entities identified in code."
+                />
+                <div className="divide-y divide-border">
+                  {data.entities.length === 0 ? (
+                    <p className="p-4 text-[13px] text-text-muted">No entities extracted.</p>
+                  ) : (
+                    data.entities.slice(0, 8).map((ent, i) => (
+                      <div key={i} className="p-4">
+                        <p className="text-[13px] font-semibold text-text">{ent.title}</p>
+                        <p className="mt-0.5 text-[13px] text-text-secondary">{ent.summary}</p>
+                        <EvidenceChips projectId={projectId} items={ent.evidence} />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Panel>
+
+              <Panel>
+                <PanelHeader
+                  title="Integrations & Notifications"
+                  description="External triggers and outbound events."
+                />
+                <div className="divide-y divide-border">
+                  {data.integrations.length === 0 ? (
+                    <p className="p-4 text-[13px] text-text-muted">
+                      No external integrations extracted.
+                    </p>
+                  ) : (
+                    data.integrations.slice(0, 8).map((integ, i) => (
+                      <div key={i} className="p-4">
+                        <p className="text-[13px] font-semibold text-text">{integ.title}</p>
+                        <p className="mt-0.5 text-[13px] text-text-secondary">{integ.summary}</p>
+                        <EvidenceChips projectId={projectId} items={integ.evidence} />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Panel>
+            </div>
+          )}
+
+          {/* Collapsed Technical Snapshot */}
+          <details className="rounded-panel border border-border bg-surface">
+            <summary className="flex cursor-pointer items-center justify-between px-4 py-3 text-[13px] font-semibold text-text">
+              <span>Technical snapshot (collapsed by default)</span>
+              <ChevronDown className="h-4 w-4 text-text-muted" strokeWidth={1.5} />
+            </summary>
+            <div className="grid gap-4 border-t border-border p-4 text-[13px] sm:grid-cols-4">
+              <div>
+                <p className="text-[12px] text-text-muted">Languages</p>
+                <p className="mt-0.5 font-medium text-text">
+                  {(data.brief.technical_snapshot?.languages || []).join(", ") || "Unknown"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[12px] text-text-muted">Frameworks</p>
+                <p className="mt-0.5 font-medium text-text">
+                  {(data.brief.technical_snapshot?.frameworks || []).join(", ") || "Generic"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[12px] text-text-muted">Indexed files</p>
+                <p className="mt-0.5 font-medium tabular-nums text-text">
+                  {data.brief.technical_snapshot?.file_count ?? 0}
+                </p>
+              </div>
+              <div>
+                <p className="text-[12px] text-text-muted">Pinned commit</p>
+                <p className="mt-0.5 font-mono text-text">
+                  {data.analyzed_commit_sha || "unindexed"}
+                </p>
+              </div>
+            </div>
+          </details>
+        </div>
+      )}
+    </AppShell>
+  );
+}

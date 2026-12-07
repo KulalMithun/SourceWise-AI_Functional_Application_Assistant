@@ -1,0 +1,417 @@
+"use client";
+
+import React, { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ApiProblemError,
+  apiRequest,
+  type Paginated,
+  type ProjectItem,
+  type UserSummary,
+} from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
+import { formatRelativeTime } from "@/lib/utils";
+import { AppShell } from "@/components/shell/AppShell";
+import { Badge, StatusBadge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Panel, PanelHeader } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
+import { ErrorState, LoadingSkeleton, NoPermissionState } from "@/components/ui/StatePanels";
+
+interface UsageSummary {
+  total_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cost_usd: number;
+  cache_hits: number;
+  by_project: Array<{
+    project_id: string | null;
+    project_name: string;
+    calls: number;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: number;
+  }>;
+}
+
+interface AuditEntry {
+  id: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export default function AdminPage() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [newEmail, setNewEmail] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<"member" | "viewer" | "admin">("member");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const isAdmin = user?.role === "admin";
+
+  const usersQuery = useQuery({
+    queryKey: ["admin-users"],
+    queryFn: () => apiRequest<Paginated<UserSummary>>("/admin/users?limit=100"),
+    enabled: isAdmin,
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: ["admin-projects"],
+    queryFn: () => apiRequest<Paginated<ProjectItem>>("/projects?limit=100"),
+    enabled: isAdmin,
+  });
+
+  const usageQuery = useQuery({
+    queryKey: ["admin-usage"],
+    queryFn: () => apiRequest<UsageSummary>("/admin/usage"),
+    enabled: isAdmin,
+  });
+
+  const auditQuery = useQuery({
+    queryKey: ["admin-audit"],
+    queryFn: () => apiRequest<Paginated<AuditEntry>>("/admin/audit-logs?limit=50"),
+    enabled: isAdmin,
+  });
+
+  const membersQuery = useQuery({
+    queryKey: ["project-members", selectedProjectId],
+    queryFn: () =>
+      apiRequest<Array<{ user_id: string; email: string; full_name: string; role: string }>>(
+        `/admin/projects/${selectedProjectId}/members`
+      ),
+    enabled: isAdmin && Boolean(selectedProjectId),
+  });
+
+  const createUserMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<UserSummary>("/admin/users", {
+        method: "POST",
+        body: JSON.stringify({
+          email: newEmail.trim(),
+          full_name: newName.trim(),
+          password: newPassword,
+          role: newRole,
+        }),
+      }),
+    onSuccess: async () => {
+      setNewEmail("");
+      setNewName("");
+      setNewPassword("");
+      setFormError(null);
+      await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+    onError: (err) => {
+      setFormError(err instanceof ApiProblemError ? err.detail : "Failed to create user.");
+    },
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: () =>
+      apiRequest(`/admin/projects/${selectedProjectId}/members`, {
+        method: "POST",
+        body: JSON.stringify({ user_id: selectedUserId }),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["project-members", selectedProjectId] });
+    },
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: (uid: string) =>
+      apiRequest(`/admin/projects/${selectedProjectId}/members/${uid}`, {
+        method: "DELETE",
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["project-members", selectedProjectId] });
+    },
+  });
+
+  return (
+    <AppShell>
+      {!isAdmin ? (
+        <NoPermissionState
+          title="Administrator access required"
+          description="Only workspace administrators can manage users, project access mappings, audit logs, and AI usage."
+        />
+      ) : (
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-[24px] font-semibold text-text">Administration & Governance</h1>
+            <p className="text-[13px] text-text-secondary">
+              Manage team accounts, project access mapping, audit history, and LLM cost tracking.
+            </p>
+          </div>
+
+          {/* Usage & Cost KPIs */}
+          {usageQuery.data ? (
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Panel className="p-4">
+                <p className="text-[12px] text-text-muted">LLM Calls</p>
+                <p className="mt-1 text-[20px] font-semibold tabular-nums">
+                  {usageQuery.data.total_calls}
+                </p>
+              </Panel>
+              <Panel className="p-4">
+                <p className="text-[12px] text-text-muted">Input / Output Tokens</p>
+                <p className="mt-1 text-[16px] font-semibold tabular-nums">
+                  {usageQuery.data.total_input_tokens.toLocaleString()} /{" "}
+                  {usageQuery.data.total_output_tokens.toLocaleString()}
+                </p>
+              </Panel>
+              <Panel className="p-4">
+                <p className="text-[12px] text-text-muted">Estimated Spend</p>
+                <p className="mt-1 text-[20px] font-semibold tabular-nums">
+                  ${usageQuery.data.total_cost_usd.toFixed(4)}
+                </p>
+              </Panel>
+              <Panel className="p-4">
+                <p className="text-[12px] text-text-muted">Prompt Cache Hits</p>
+                <p className="mt-1 text-[20px] font-semibold tabular-nums">
+                  {usageQuery.data.cache_hits}
+                </p>
+              </Panel>
+            </div>
+          ) : null}
+
+          {/* User Management + Create */}
+          <Panel>
+            <PanelHeader
+              title="Users & Roles"
+              description="Create users and control active status."
+            />
+            <div className="space-y-4 p-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createUserMutation.mutate();
+                }}
+                className="grid gap-3 rounded-panel border border-border bg-surface-subtle/50 p-3 sm:grid-cols-5"
+              >
+                <input
+                  type="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="email@company.com"
+                  aria-label="New user email"
+                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
+                />
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Full name"
+                  aria-label="New user full name"
+                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
+                />
+                <input
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Temp password (10+ chars)"
+                  aria-label="New user password"
+                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
+                />
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as "member" | "viewer" | "admin")}
+                  aria-label="New user role"
+                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
+                >
+                  <option value="member">Member</option>
+                  <option value="viewer">Viewer</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <Button type="submit" variant="primary" disabled={createUserMutation.isPending}>
+                  {createUserMutation.isPending ? "Adding..." : "Create User"}
+                </Button>
+              </form>
+
+              {formError ? (
+                <p role="alert" className="text-[13px] text-danger">
+                  {formError}
+                </p>
+              ) : null}
+
+              {usersQuery.isLoading ? (
+                <LoadingSkeleton rows={3} />
+              ) : usersQuery.error ? (
+                <ErrorState detail="Failed to load users." />
+              ) : (
+                <DataTable
+                  rows={usersQuery.data?.items || []}
+                  rowKey={(u) => u.id}
+                  columns={[
+                    {
+                      key: "name",
+                      header: "User",
+                      sortValue: (u) => u.full_name,
+                      render: (u) => (
+                        <div>
+                          <p className="font-medium text-text">{u.full_name}</p>
+                          <p className="text-[12px] text-text-muted">{u.email}</p>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "role",
+                      header: "Role",
+                      sortValue: (u) => u.role,
+                      render: (u) => <Badge tone="neutral">{u.role}</Badge>,
+                    },
+                    {
+                      key: "status",
+                      header: "Status",
+                      render: (u) => (
+                        <StatusBadge status={u.is_active ? "active" : "deactivated"} />
+                      ),
+                    },
+                    {
+                      key: "last_login",
+                      header: "Last Login",
+                      render: (u) => (
+                        <span className="text-[12px] text-text-secondary">
+                          {formatRelativeTime(u.last_login_at)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          </Panel>
+
+          {/* User-to-Project Access Mapping */}
+          <Panel>
+            <PanelHeader
+              title="Project Access Mapping"
+              description="Assign specific Members/Viewers to specific projects (server-enforced isolation)."
+            />
+            <div className="space-y-3 p-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <select
+                  aria-label="Select project to map access"
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(e.target.value)}
+                  className="h-9 rounded-control border border-border bg-surface px-3 text-[13px]"
+                >
+                  <option value="">Select a project...</option>
+                  {(projectsQuery.data?.items || []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+
+                {selectedProjectId ? (
+                  <>
+                    <select
+                      aria-label="Select user to grant access"
+                      value={selectedUserId}
+                      onChange={(e) => setSelectedUserId(e.target.value)}
+                      className="h-9 rounded-control border border-border bg-surface px-3 text-[13px]"
+                    >
+                      <option value="">Select user to assign...</option>
+                      {(usersQuery.data?.items || []).map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.full_name} ({u.email})
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={!selectedUserId || assignMutation.isPending}
+                      onClick={() => assignMutation.mutate()}
+                    >
+                      Grant Access
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+
+              {selectedProjectId && membersQuery.data ? (
+                <div className="divide-y divide-border rounded-panel border border-border">
+                  {membersQuery.data.length === 0 ? (
+                    <p className="p-3 text-[13px] text-text-muted">
+                      No non-admin members assigned yet.
+                    </p>
+                  ) : (
+                    membersQuery.data.map((m) => (
+                      <div
+                        key={m.user_id}
+                        className="flex items-center justify-between px-3 py-2 text-[13px]"
+                      >
+                        <span>
+                          <strong>{m.full_name}</strong> ({m.email}) · <Badge>{m.role}</Badge>
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => revokeMutation.mutate(m.user_id)}
+                        >
+                          Revoke
+                        </Button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </Panel>
+
+          {/* Audit Log */}
+          <Panel>
+            <PanelHeader title="Security & Functional Audit Log" />
+            <div className="p-4">
+              {auditQuery.isLoading ? (
+                <LoadingSkeleton rows={3} />
+              ) : (
+                <DataTable
+                  rows={auditQuery.data?.items || []}
+                  rowKey={(a) => a.id}
+                  columns={[
+                    {
+                      key: "action",
+                      header: "Action",
+                      sortValue: (a) => a.action,
+                      render: (a) => <span className="font-mono text-[12px]">{a.action}</span>,
+                    },
+                    {
+                      key: "target",
+                      header: "Target",
+                      render: (a) => (
+                        <span className="text-[12px] text-text-secondary">
+                          {a.target_type} {a.target_id ? `(${a.target_id.slice(0, 8)})` : ""}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: "when",
+                      header: "Time",
+                      render: (a) => (
+                        <span className="text-[12px] text-text-muted">
+                          {formatRelativeTime(a.created_at)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          </Panel>
+        </div>
+      )}
+    </AppShell>
+  );
+}

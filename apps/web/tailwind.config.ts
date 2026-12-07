@@ -1,0 +1,42 @@
+import type { Config } from "tailwindcss";
+
+const config: Config = {
+  darkMode: "class",
+  content: ["./src/**/*.{ts,tsx}"],
+  theme: {
+    extend: {
+      colors: {
+        bg: "var(--bg)",
+        surface: "var(--surface)",
+        "surface-subtle": "var(--surface-subtle)",
+        border: "var(--border)",
+        "border-strong": "var(--border-strong)",
+        text: "var(--text)",
+        "text-secondary": "var(--text-secondary)",
+        "text-muted": "var(--text-muted)",
+        accent: "var(--accent)",
+        "accent-hover": "var(--accent-hover)",
+        "accent-tint": "var(--accent-tint)",
+        success: "var(--success)",
+        "success-bg": "var(--success-bg)",
+        warning: "var(--warning)",
+        "warning-bg": "var(--warning-bg)",
+        danger: "var(--danger)",
+        "danger-bg": "var(--danger-bg)",
+        info: "var(--info)",
+        "info-bg": "var(--info-bg)",
+      },
+      fontFamily: {
+        sans: ['"Inter"', "system-ui", "sans-serif"],
+        mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
+      },
+      borderRadius: {
+        control: "6px",
+        panel: "8px",
+      },
+    },
+  },
+  plugins: [],
+};
+
+export default config;

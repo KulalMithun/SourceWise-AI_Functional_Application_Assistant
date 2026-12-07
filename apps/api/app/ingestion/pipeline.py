@@ -3,6 +3,7 @@
 import asyncio
 import json
 import random
+import re
 import time
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -39,6 +40,7 @@ from app.ingestion.file_filter import FilterSummary, filter_repository_files
 from app.llm.base import (
     EmbeddingProvider,
     LLMProvider,
+    LLMResult,
     check_llm_budgets,
     complete_structured_with_repair,
     record_llm_usage,
@@ -63,6 +65,42 @@ PIPELINE_STAGES: list[tuple[str, int]] = [
     ("embed_and_index", 7),
     ("mark_ready", 8),
 ]
+
+ALLOWED_KNOWLEDGE_TYPES = {
+    "Module",
+    "BusinessRule",
+    "Validation",
+    "Workflow",
+    "Role",
+    "Permission",
+    "Entity",
+    "Integration",
+    "ErrorScenario",
+}
+_WS_NORM_RE = re.compile(r"\s+")
+
+
+def _normalize_ws(value: str) -> str:
+    return _WS_NORM_RE.sub(" ", value).strip()
+
+
+def validate_knowledge_item_evidence(
+    item: "ExtractedKnowledgeDTO",
+    source_file: SourceFile,
+) -> bool:
+    """Reject extracted items with invalid types, out-of-bounds ranges, or non-matching snippets."""
+    if item.item_type not in ALLOWED_KNOWLEDGE_TYPES:
+        return False
+    if item.file_path != source_file.path:
+        return False
+    lines = source_file.content.splitlines()
+    if item.line_start < 1 or item.line_end < item.line_start or item.line_end > len(lines):
+        return False
+    win_start = max(0, item.line_start - 2)
+    win_end = min(len(lines), item.line_end + 1)
+    window = _normalize_ws("\n".join(lines[win_start:win_end]))
+    needle = _normalize_ws(item.snippet)
+    return bool(needle and needle in window)
 
 
 class ExtractedKnowledgeDTO(BaseModel):
@@ -239,6 +277,7 @@ async def run_ingestion_pipeline(
     # Carry cross-stage workspace artifacts cleanly inside context
     parsed_pairs: list[tuple[UUID, ParsedFileResult]] = []
     filter_summary: FilterSummary | None = None
+    cached_embeddings: dict[str, Any] = {}
 
     try:
         # Stage 1: Validate URL & token
@@ -302,6 +341,14 @@ async def run_ingestion_pipeline(
                     cached_summaries = {
                         f.content_hash: f.summary for f in existing_files if f.summary
                     }
+                    existing_chunks = (
+                        (await db.execute(select(Chunk).where(Chunk.project_id == project.id)))
+                        .scalars()
+                        .all()
+                    )
+                    for ec in existing_chunks:
+                        if ec.embedding is not None:
+                            cached_embeddings[ec.content_hash] = ec.embedding
 
                     await db.execute(delete(Chunk).where(Chunk.project_id == project.id))
                     await db.execute(delete(Symbol).where(Symbol.project_id == project.id))
@@ -424,18 +471,54 @@ async def run_ingestion_pipeline(
                 organization_id=project.organization_id,
                 project_id=project.id,
             )
-            await db.execute(
-                delete(KnowledgeEvidence).where(KnowledgeEvidence.project_id == project.id)
-            )
-            await db.execute(delete(KnowledgeItem).where(KnowledgeItem.project_id == project.id))
-            await db.flush()
-
+            # Snapshot previous file-extracted items keyed by (path, content_hash) for cache hits
             src_files = (
                 (await db.execute(select(SourceFile).where(SourceFile.project_id == project.id)))
                 .scalars()
                 .all()
             )
             src_by_path = {sf.path: sf for sf in src_files}
+            cached_items_by_file: dict[str, list[tuple[KnowledgeItem, KnowledgeEvidence]]] = (
+                defaultdict(list)
+            )
+            prev_items = (
+                (
+                    await db.execute(
+                        select(KnowledgeItem).where(KnowledgeItem.project_id == project.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            prev_evs = (
+                (
+                    await db.execute(
+                        select(KnowledgeEvidence).where(KnowledgeEvidence.project_id == project.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            ev_by_prev_item = {ev.knowledge_item_id: ev for ev in prev_evs}
+            for pit in prev_items:
+                pev = ev_by_prev_item.get(pit.id)
+                if pev is None:
+                    continue
+                if pit.item_type in {
+                    "BusinessRule",
+                    "Validation",
+                    "ErrorScenario",
+                    "Permission",
+                    "Integration",
+                }:
+                    cached_items_by_file[pev.file_path].append((pit, pev))
+
+            await db.execute(
+                delete(KnowledgeEvidence).where(KnowledgeEvidence.project_id == project.id)
+            )
+            await db.execute(delete(KnowledgeItem).where(KnowledgeItem.project_id == project.id))
+            await db.flush()
+
             parsed_by_path = {p.file_path: p for _, p in parsed_pairs}
 
             modules_map: dict[str, list[SourceFile]] = defaultdict(list)
@@ -445,6 +528,7 @@ async def run_ingestion_pipeline(
             # Structural knowledge items directly from AST extractors (entities, routes, guards)
             for path, parsed in parsed_by_path.items():
                 sf = src_by_path[path]
+                file_lines = sf.content.splitlines()
                 for ent in parsed.entities:
                     ki = KnowledgeItem(
                         project_id=project.id,
@@ -452,7 +536,7 @@ async def run_ingestion_pipeline(
                         title=ent.name,
                         module_name=parsed.module_name,
                         summary=(
-                            f"Data entity '{ent.name}' with fields: "
+                            f"Business entity '{ent.name}' tracking fields: "
                             f"{', '.join(ent.fields[:10]) or 'none listed'}."
                         ),
                         confidence="high" if not parsed.is_fallback_parsed else "low",
@@ -464,6 +548,11 @@ async def run_ingestion_pipeline(
                     )
                     db.add(ki)
                     await db.flush()
+                    snippet_line = (
+                        file_lines[ent.line_start - 1].strip()[:300]
+                        if 1 <= ent.line_start <= len(file_lines)
+                        else f"class {ent.name}"
+                    )
                     db.add(
                         KnowledgeEvidence(
                             project_id=project.id,
@@ -473,7 +562,7 @@ async def run_ingestion_pipeline(
                             symbol_name=ent.name,
                             line_start=ent.line_start,
                             line_end=ent.line_end,
-                            snippet=f"class {ent.name}",
+                            snippet=snippet_line,
                         )
                     )
                 for guard in parsed.permission_guards:
@@ -485,7 +574,7 @@ async def run_ingestion_pipeline(
                             f"{', '.join(guard.roles_or_permissions) or guard.target_symbol}"
                         ),
                         module_name=parsed.module_name,
-                        summary=f"Enforces access restriction on {guard.target_symbol}.",
+                        summary=f"Restricts access to '{guard.target_symbol}' by authorized role.",
                         confidence="high",
                         is_fallback=parsed.is_fallback_parsed,
                         metadata_json={
@@ -495,6 +584,11 @@ async def run_ingestion_pipeline(
                     )
                     db.add(ki)
                     await db.flush()
+                    snippet_line = (
+                        file_lines[guard.line_start - 1].strip()[:300]
+                        if 1 <= guard.line_start <= len(file_lines)
+                        else guard.guard_name
+                    )
                     db.add(
                         KnowledgeEvidence(
                             project_id=project.id,
@@ -504,13 +598,90 @@ async def run_ingestion_pipeline(
                             symbol_name=guard.target_symbol,
                             line_start=guard.line_start,
                             line_end=guard.line_end,
-                            snippet=guard.guard_name,
+                            snippet=snippet_line,
+                        )
+                    )
+                for route in parsed.routes:
+                    ki = KnowledgeItem(
+                        project_id=project.id,
+                        item_type="Workflow",
+                        title=f"Endpoint flow: {route.method} {route.path}",
+                        module_name=parsed.module_name,
+                        summary=(
+                            f"Handles {route.method} requests on '{route.path}' via "
+                            f"'{route.handler_name}'."
+                        ),
+                        confidence="high" if not parsed.is_fallback_parsed else "low",
+                        is_fallback=parsed.is_fallback_parsed,
+                    )
+                    db.add(ki)
+                    await db.flush()
+                    snippet_line = (
+                        file_lines[route.line_start - 1].strip()[:300]
+                        if 1 <= route.line_start <= len(file_lines)
+                        else f"{route.method} {route.path}"
+                    )
+                    db.add(
+                        KnowledgeEvidence(
+                            project_id=project.id,
+                            knowledge_item_id=ki.id,
+                            source_file_id=sf.id,
+                            file_path=path,
+                            symbol_name=route.handler_name,
+                            line_start=route.line_start,
+                            line_end=route.line_end,
+                            snippet=snippet_line,
                         )
                     )
 
-            # File-level LLM enrichment (content-hash cache respected)
+            # File-level LLM enrichment (content-hash cache respected when sf.summary cached)
             for sf in src_files:
                 await _check_not_cancelled(db, run.id)
+                if sf.summary:
+                    for old_ki, old_ev in cached_items_by_file.get(sf.path, []):
+                        restored = KnowledgeItem(
+                            project_id=project.id,
+                            item_type=old_ki.item_type,
+                            title=old_ki.title,
+                            module_name=sf.module_name,
+                            summary=old_ki.summary,
+                            confidence=old_ki.confidence,
+                            is_fallback=old_ki.is_fallback,
+                            metadata_json=old_ki.metadata_json,
+                        )
+                        db.add(restored)
+                        await db.flush()
+                        db.add(
+                            KnowledgeEvidence(
+                                project_id=project.id,
+                                knowledge_item_id=restored.id,
+                                source_file_id=sf.id,
+                                file_path=sf.path,
+                                symbol_name=old_ev.symbol_name,
+                                line_start=old_ev.line_start,
+                                line_end=old_ev.line_end,
+                                snippet=old_ev.snippet,
+                            )
+                        )
+                    await record_llm_usage(
+                        db,
+                        organization_id=project.organization_id,
+                        project_id=project.id,
+                        user_id=run.trigger_user_id,
+                        operation="file_enrichment",
+                        prompt_version=PROMPT_VERSION,
+                        result=LLMResult(
+                            text="cache_hit",
+                            provider=llm.provider_name,
+                            model="content-hash-cache",
+                            input_tokens=0,
+                            output_tokens=0,
+                            estimated_cost_usd=0.0,
+                            cache_hit=True,
+                        ),
+                    )
+                    continue
+
                 user_prompt = (
                     f"Analyze file '{sf.path}' (module: {sf.module_name}, "
                     f"language: {sf.language}).\n"
@@ -534,15 +705,8 @@ async def run_ingestion_pipeline(
                         result=res,
                     )
                     sf.summary = enriched.file_summary
-                    file_lines = sf.content.splitlines()
                     for item in enriched.items:
-                        # Reject items without valid line-range evidence inside the file
-                        if (
-                            item.file_path != sf.path
-                            or item.line_start < 1
-                            or item.line_end > len(file_lines)
-                            or item.line_end < item.line_start
-                        ):
+                        if not validate_knowledge_item_evidence(item, sf):
                             continue
                         ki = KnowledgeItem(
                             project_id=project.id,
@@ -570,15 +734,21 @@ async def run_ingestion_pipeline(
                 except Exception as exc:
                     logger.warning("file_enrichment_item_failed", file_path=sf.path, error=str(exc))
 
-            # Module items
+            # Hierarchical Module Summaries built from file summaries
             for mod_name, mod_files in modules_map.items():
                 first_file = mod_files[0]
+                file_summaries = [f.summary for f in mod_files if f.summary]
+                mod_summary = (
+                    " ".join(file_summaries[:3])
+                    if file_summaries
+                    else f"Functional module '{mod_name}' spanning {len(mod_files)} files."
+                )
                 ki = KnowledgeItem(
                     project_id=project.id,
                     item_type="Module",
                     title=mod_name,
                     module_name=mod_name,
-                    summary=f"Module '{mod_name}' spans {len(mod_files)} source files.",
+                    summary=mod_summary[:500],
                     confidence="high",
                     is_fallback=all(f.is_fallback_parsed for f in mod_files),
                     metadata_json={
@@ -668,10 +838,17 @@ async def run_ingestion_pipeline(
                 .all()
             )
 
+            uncached_chunks: list[Chunk] = []
+            for chunk_row in chunks:
+                if chunk_row.content_hash in cached_embeddings:
+                    chunk_row.embedding = cached_embeddings[chunk_row.content_hash]
+                else:
+                    uncached_chunks.append(chunk_row)
+
             batch_size = 32
-            for start in range(0, len(chunks), batch_size):
+            for start in range(0, len(uncached_chunks), batch_size):
                 await _check_not_cancelled(db, run.id)
-                batch = chunks[start : start + batch_size]
+                batch = uncached_chunks[start : start + batch_size]
                 texts = [f"{c.file_path} {c.symbol_name or ''}\n{c.content}" for c in batch]
                 vectors = await embedder.embed_texts(texts)
                 for chunk_row, vec in zip(batch, vectors, strict=True):

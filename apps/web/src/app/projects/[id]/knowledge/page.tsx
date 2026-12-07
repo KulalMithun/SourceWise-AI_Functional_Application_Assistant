@@ -38,6 +38,7 @@ interface KnowledgeItemDTO {
 const TABS = [
   { key: "all", label: "All Items" },
   { key: "Module", label: "Modules" },
+  { key: "Workflow", label: "Workflows" },
   { key: "BusinessRule", label: "Business Rules" },
   { key: "Role", label: "Roles & Permissions" },
   { key: "Entity", label: "Entities" },

@@ -97,6 +97,49 @@ async def get_project_brief(
         if i.item_type == "Integration"
     ]
 
+    workflows = [
+        {
+            "title": i.title,
+            "summary": i.summary,
+            "module": i.module_name,
+            "evidence": ev_by_item.get(i.id, []),
+        }
+        for i in items
+        if i.item_type == "Workflow"
+    ]
+
+    dep_edges = (
+        await db.execute(
+            select(GraphEdge, SourceFile.path)
+            .outerjoin(SourceFile, GraphEdge.evidence_file_id == SourceFile.id)
+            .where(
+                GraphEdge.project_id == project.id,
+                GraphEdge.edge_type.in_(
+                    ["module_depends_on", "handler_to_service", "ui_component_to_api_call"]
+                ),
+            )
+            .limit(25)
+        )
+    ).all()
+    dependencies = [
+        {
+            "source": e.source_label,
+            "target": e.target_label,
+            "relationship": e.edge_type,
+            "evidence": [
+                {
+                    "file_path": fpath,
+                    "line_start": e.line_start or 1,
+                    "line_end": e.line_end or 1,
+                    "snippet": f"{e.source_label} -> {e.target_label}",
+                }
+            ]
+            if fpath
+            else [],
+        }
+        for e, fpath in dep_edges
+    ]
+
     brief = dict(project.brief_json or {})
     return {
         "project_id": str(project.id),
@@ -106,10 +149,12 @@ async def get_project_brief(
         "analyzed_at": project.analyzed_at.isoformat() if project.analyzed_at else None,
         "brief": brief,
         "modules": modules,
+        "workflows": workflows,
         "roles": roles,
         "rules": rules,
         "entities": entities,
         "integrations": integrations,
+        "dependencies": dependencies,
     }
 
 

@@ -45,10 +45,17 @@ interface BriefResponse {
     };
   };
   modules: Array<{ title: string; summary: string; evidence: EvidenceItem[] }>;
+  workflows?: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
   roles: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
   rules: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
   entities: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
   integrations: Array<{ title: string; summary: string; module: string; evidence: EvidenceItem[] }>;
+  dependencies?: Array<{
+    source: string;
+    target: string;
+    relationship: string;
+    evidence: EvidenceItem[];
+  }>;
 }
 
 function EvidenceChips({ projectId, items }: { projectId: string; items: EvidenceItem[] }) {
@@ -165,11 +172,23 @@ export default function ProjectBriefPage() {
                   </div>
                   <div>
                     <h3 className="text-[13px] font-semibold text-text">Key Workflows</h3>
-                    <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[13px] text-text-secondary">
-                      {(data.brief.key_workflows || []).map((wf, idx) => (
-                        <li key={idx}>{wf}</li>
-                      ))}
-                    </ul>
+                    {(data.workflows || []).length > 0 ? (
+                      <div className="mt-2 space-y-2.5">
+                        {(data.workflows || []).slice(0, 6).map((wf, idx) => (
+                          <div key={idx} className="rounded-control border border-border p-2.5">
+                            <p className="text-[13px] font-medium text-text">{wf.title}</p>
+                            <p className="text-[12px] text-text-secondary">{wf.summary}</p>
+                            <EvidenceChips projectId={projectId} items={wf.evidence} />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[13px] text-text-secondary">
+                        {(data.brief.key_workflows || []).map((wf, idx) => (
+                          <li key={idx}>{wf}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 </div>
               </Panel>
@@ -268,6 +287,35 @@ export default function ProjectBriefPage() {
                         <p className="text-[13px] font-semibold text-text">{integ.title}</p>
                         <p className="mt-0.5 text-[13px] text-text-secondary">{integ.summary}</p>
                         <EvidenceChips projectId={projectId} items={integ.evidence} />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Panel>
+
+              <Panel className="lg:col-span-2">
+                <PanelHeader
+                  title="Inter-Module Dependencies"
+                  description="How business modules and user interfaces depend on downstream services."
+                />
+                <div className="divide-y divide-border">
+                  {(data.dependencies || []).length === 0 ? (
+                    <p className="p-4 text-[13px] text-text-muted">
+                      No cross-module dependencies extracted.
+                    </p>
+                  ) : (
+                    (data.dependencies || []).slice(0, 10).map((dep, i) => (
+                      <div
+                        key={i}
+                        className="flex flex-wrap items-center justify-between gap-2 p-4"
+                      >
+                        <div className="text-[13px]">
+                          <span className="font-medium text-text">{dep.source}</span>{" "}
+                          <span className="text-text-muted">depends on</span>{" "}
+                          <span className="font-medium text-text">{dep.target}</span>{" "}
+                          <Badge tone="neutral">{dep.relationship}</Badge>
+                        </div>
+                        <EvidenceChips projectId={projectId} items={dep.evidence} />
                       </div>
                     ))
                   )}

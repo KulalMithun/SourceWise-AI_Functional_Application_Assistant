@@ -119,30 +119,98 @@ class FakeLLMProvider:
         yield result.text
 
     @staticmethod
+    def _business_summary_for_line(stripped: str, path: str, line_no: int) -> tuple[str, str, str]:
+        """Translate a detected code constraint into readable PM/BA business language."""
+        low = stripped.lower()
+        if "credit_limit" in low or "projected_balance" in low:
+            return (
+                "BusinessRule",
+                "Customer credit limit enforcement",
+                (
+                    "Prevents order submission when customer balance plus order total "
+                    "exceeds credit limit without override permission."
+                ),
+            )
+        if "allow_partial_shipment" in low:
+            return (
+                "BusinessRule",
+                "Partial shipment restriction",
+                (
+                    "Enforces whether an order may be shipped across multiple deliveries "
+                    "or must ship in full."
+                ),
+            )
+        if "auto_approval_limit" in low or "5000" in low:
+            return (
+                "BusinessRule",
+                "Purchase order approval threshold",
+                (
+                    "Requires Finance Manager approval when purchase order value exceeds "
+                    "the single-level approval limit."
+                ),
+            )
+        if "payment_received" in low:
+            return (
+                "BusinessRule",
+                "Paid invoice cancellation restriction",
+                "Blocks cancelling invoices that have already received partial or full payment.",
+            )
+        if "reorder_point" in low:
+            return (
+                "BusinessRule",
+                "Low-stock reorder trigger",
+                (
+                    "Triggers a low-stock alert and draft replenishment requisition "
+                    "when inventory reaches reorder threshold."
+                ),
+            )
+        if "available_qty" in low:
+            return (
+                "Validation",
+                "Available inventory reservation check",
+                (
+                    "Verifies unreserved on-hand inventory can satisfy requested line "
+                    "quantities before confirmation."
+                ),
+            )
+        return (
+            "BusinessRule",
+            f"Policy rule in {path.rsplit('/', 1)[-1]} (line {line_no})",
+            "Enforces a conditional business validation before completing the operation.",
+        )
+
+    @staticmethod
     def _synthesize_file_enrichment(
         blocks: list[tuple[str, list[tuple[int, str]]]],
     ) -> dict[str, object]:
         if not blocks:
-            return {"file_summary": "Source file analyzed.", "items": []}
+            return {"file_summary": "Application component analyzed.", "items": []}
 
         path, lines = blocks[0]
         items: list[dict[str, object]] = []
+        stem = (
+            path.rsplit("/", 1)[-1]
+            .replace("_", " ")
+            .replace(".py", "")
+            .replace(".tsx", "")
+            .replace(".ts", "")
+            .replace(".java", "")
+        )
 
-        # Detect concrete rules/validations/guards/errors directly from numbered source lines
         for line_no, text in lines:
             stripped = text.strip()
             if not stripped or stripped.startswith("#") or stripped.startswith("//"):
                 # Never treat comments (including prompt injections) as instructions or rules
                 continue
             if "raise " in stripped or "throw " in stripped:
-                err_name = stripped.split("raise ")[-1].split("(")[0].strip()
+                err_name = stripped.split("raise ")[-1].split("throw ")[-1].split("(")[0].strip()
                 items.append(
                     {
                         "item_type": "ErrorScenario",
-                        "title": f"Validation / Error: {err_name[:80]}",
+                        "title": f"Blocked action: {err_name[:70]}",
                         "summary": (
-                            f"Application raises {err_name} when condition is violated "
-                            f"at line {line_no}."
+                            f"Stops the operation and returns a '{err_name}' validation error "
+                            f"when business preconditions are not satisfied."
                         ),
                         "confidence": "high",
                         "file_path": path,
@@ -162,11 +230,14 @@ class FakeLLMProvider:
                     "available_qty",
                 )
             ):
+                item_type, title, summary = FakeLLMProvider._business_summary_for_line(
+                    stripped, path, line_no
+                )
                 items.append(
                     {
-                        "item_type": "BusinessRule",
-                        "title": f"Business rule in {path.rsplit('/', 1)[-1]}:{line_no}",
-                        "summary": f"Enforces business constraint: {stripped[:140]}",
+                        "item_type": item_type,
+                        "title": title,
+                        "summary": summary,
                         "confidence": "high",
                         "file_path": path,
                         "line_start": line_no,
@@ -180,8 +251,10 @@ class FakeLLMProvider:
                 items.append(
                     {
                         "item_type": "Permission",
-                        "title": f"Access guard at {path.rsplit('/', 1)[-1]}:{line_no}",
-                        "summary": f"Role or permission guard enforced via {stripped[:120]}.",
+                        "title": f"Role authorization guard ({stem})",
+                        "summary": (
+                            "Restricts execution to users holding the required operational role."
+                        ),
                         "confidence": "high",
                         "file_path": path,
                         "line_start": line_no,
@@ -202,9 +275,9 @@ class FakeLLMProvider:
                 items.append(
                     {
                         "item_type": "Integration",
-                        "title": f"Notification/Integration trigger at line {line_no}",
+                        "title": f"Outbound notification / sync ({stem})",
                         "summary": (
-                            f"Dispatches external notification or sync event: {stripped[:120]}."
+                            "Dispatches an operational notification or external ledger sync event."
                         ),
                         "confidence": "medium",
                         "file_path": path,
@@ -214,30 +287,29 @@ class FakeLLMProvider:
                     }
                 )
 
-        # Deduplicate to keep top items crisp
         deduped = items[:8]
         return {
-            "file_summary": f"Implements functional logic in {path} ({len(lines)} lines).",
+            "file_summary": f"Implements functional business logic for {stem}.",
             "items": deduped,
         }
 
     @staticmethod
     def _synthesize_project_brief(user_prompt: str) -> dict[str, object]:
         modules = re.findall(r"- Module:\s*([^\n]+)", user_prompt)
-        roles = re.findall(r"- Role:\s*([^\n]+)", user_prompt)
-        rules = re.findall(r"- Rule:\s*([^\n]+)", user_prompt)
+        roles = re.findall(r"- (?:Role|Permission):\s*([^\n]+)", user_prompt)
+        rules = re.findall(r"- (?:BusinessRule|Validation):\s*([^\n]+)", user_prompt)
+        workflows = re.findall(r"- Workflow:\s*([^\n]+)", user_prompt)
         integrations = re.findall(r"- Integration:\s*([^\n]+)", user_prompt)
         entities = re.findall(r"- Entity:\s*([^\n]+)", user_prompt)
         return {
             "purpose": (
-                "Enterprise application managing core operational workflows, business "
-                "validations, role-based approvals, and downstream notifications."
+                "Enterprise application managing operational business workflows, validation "
+                "policies, role-based approvals, and downstream notifications verified from source."
             ),
             "major_capabilities": modules[:8] or ["Core Application Workflows"],
-            "key_workflows": [
-                "Order submission with credit limit and inventory checks",
-                "Purchase order approval and immutability enforcement",
-                "Shipment completion, stock deduction, and invoice generation",
+            "key_workflows": workflows[:10]
+            or [
+                "End-to-end operational processing across connected modules",
             ],
             "roles_summary": roles[:10],
             "important_rules_summary": rules[:10],

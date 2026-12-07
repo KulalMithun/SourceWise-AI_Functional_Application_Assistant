@@ -90,7 +90,7 @@ export function CommandPalette({
         type="button"
         onClick={() => setOpen(true)}
         className="hidden h-8 items-center gap-2 rounded-control border border-border bg-surface-subtle px-2.5 text-[12px] text-text-secondary hover:text-text sm:inline-flex"
-        aria-label="Open command palette"
+        title="Open command palette"
       >
         <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
         <span>Quick jump</span>

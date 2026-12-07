@@ -42,7 +42,7 @@ export function ShikiCodeViewer({
     const lang = LANGUAGE_MAP[language.toLowerCase()] || "text";
     codeToTokens(content, {
       lang: lang as never,
-      theme: theme === "dark" ? "github-dark" : "github-light",
+      theme: theme === "dark" ? "github-dark-high-contrast" : "github-light-high-contrast",
     })
       .then((res) => {
         if (active) setTokenLines(res.tokens);
@@ -80,7 +80,12 @@ export function ShikiCodeViewer({
         ) : null}
       </div>
 
-      <div className="flex-1 overflow-auto font-mono text-[12px] leading-5">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Verified source code"
+        className="flex-1 overflow-auto font-mono text-[12px] leading-5"
+      >
         {rawLines.map((lineText, idx) => {
           const lineNo = idx + 1;
           const isHighlighted =

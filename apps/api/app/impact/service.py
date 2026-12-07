@@ -38,6 +38,48 @@ class ImpactDraftSchema(BaseModel):
     complexity_explanation: str
 
 
+def _sanitize_mermaid_label(text: str) -> str:
+    """Strip Mermaid-breaking delimiter characters and bound label length."""
+    cleaned = (
+        text.replace('"', "'")
+        .replace("[", "(")
+        .replace("]", ")")
+        .replace("`", "")
+        .replace("\n", " ")
+        .strip()
+    )
+    return cleaned[:48] or "Application"
+
+
+def _build_impact_mermaid(
+    modules: list[str],
+    layers: list[str],
+    dependent_count: int,
+    complexity_label: str,
+) -> str:
+    """Build a deterministic Mermaid impact flowchart from graph and layer signals."""
+    lines = [
+        "flowchart LR",
+        f'    CHG["Proposed Change ({complexity_label})"]',
+    ]
+    mod_list = modules[:5] or ["Core Application"]
+    for idx, mod in enumerate(mod_list):
+        lines.append(f'    M{idx}["Module: {_sanitize_mermaid_label(mod)}"]')
+        lines.append(f"    CHG --> M{idx}")
+
+    layer_list = layers[:5] or ["Service"]
+    for l_idx, layer in enumerate(layer_list):
+        lines.append(f'    L{l_idx}["Layer: {_sanitize_mermaid_label(layer)}"]')
+        for m_idx in range(len(mod_list)):
+            lines.append(f"    M{m_idx} --> L{l_idx}")
+
+    lines.append(f'    DOWN["Downstream Callers ({dependent_count} files)"]')
+    for l_idx in range(len(layer_list)):
+        lines.append(f"    L{l_idx} --> DOWN")
+
+    return "\n".join(lines)
+
+
 def _infer_layers(file_paths: list[str], source_by_path: dict[str, SourceFile]) -> list[str]:
     layers: set[str] = set()
     for p in file_paths:
@@ -175,13 +217,16 @@ async def analyze_proposed_enhancement(
 
     await db.commit()
 
+    modules_involved = draft.modules_involved or sorted(
+        {by_path[p].module_name for p in touched_files if p in by_path}
+    )
+
     return {
         "proposed_change": proposed_change,
         "analyzed_commit_sha": project.analyzed_commit_sha,
         "current_behavior": draft.current_behavior,
         "how_currently_implemented": draft.how_currently_implemented,
-        "modules_involved": draft.modules_involved
-        or sorted({by_path[p].module_name for p in touched_files if p in by_path}),
+        "modules_involved": modules_involved,
         "frontend_impact": draft.frontend_impact,
         "backend_api_impact": draft.backend_api_impact,
         "database_impact": draft.database_impact,
@@ -192,6 +237,12 @@ async def analyze_proposed_enhancement(
         "indicative_complexity": complexity.label,
         "complexity_score": complexity.score,
         "complexity_explanation": draft.complexity_explanation,
+        "mermaid_diagram": _build_impact_mermaid(
+            modules_involved,
+            signals.layers_crossed,
+            signals.dependent_count,
+            complexity.label,
+        ),
         "complexity_signals": {
             "files_touched": signals.files_touched,
             "layers_crossed": signals.layers_crossed,

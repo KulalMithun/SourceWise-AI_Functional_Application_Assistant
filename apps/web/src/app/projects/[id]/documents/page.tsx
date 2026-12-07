@@ -46,6 +46,10 @@ export default function ProjectDocumentsPage() {
   const docsQuery = useQuery({
     queryKey: ["project-docs", projectId],
     queryFn: () => apiRequest<GeneratedDocItem[]>(`/projects/${projectId}/documents`),
+    refetchInterval: (query) =>
+      (query.state.data || []).some((d) => ["queued", "generating"].includes(d.status))
+        ? 1500
+        : false,
   });
 
   const generateMutation = useMutation({
@@ -192,6 +196,15 @@ export default function ProjectDocumentsPage() {
                           <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                           PDF
                         </a>
+                      </div>
+                    ) : doc.status === "queued" || doc.status === "generating" ? (
+                      <div className="flex items-center gap-2 text-[12px] text-text-secondary">
+                        <span className="inline-block h-2 w-2 rounded-full bg-accent motion-safe:animate-pulse" />
+                        <span>
+                          {doc.status === "queued"
+                            ? "Queued for export..."
+                            : "Rendering DOCX and PDF..."}
+                        </span>
                       </div>
                     ) : null}
                   </div>

@@ -1,5 +1,6 @@
 """Integration test for Q&A, impact analysis, knowledge explorer, and DOCX/PDF export."""
 
+import io
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from app.db.models import IngestionRun, Organization, Project, ProjectMember, Us
 from app.db.session import get_db_session
 from app.ingestion.pipeline import run_ingestion_pipeline
 from app.main import create_app
+from docx import Document as DocxDocument
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -193,30 +195,64 @@ async def test_qa_impact_knowledge_and_doc_download(
     )
     assert impact_resp.status_code == 200
     imp = impact_resp.json()
+    for required_field in (
+        "current_behavior",
+        "how_currently_implemented",
+        "modules_involved",
+        "frontend_impact",
+        "backend_api_impact",
+        "database_impact",
+        "permission_role_impact",
+        "notifications_integrations_impact",
+        "downstream_effects",
+        "areas_for_developer_validation",
+        "indicative_complexity",
+        "mermaid_diagram",
+    ):
+        assert required_field in imp, f"Missing impact section: {required_field}"
     assert imp["indicative_complexity"] in {"Low", "Medium", "High"}
     assert "complexity_signals" in imp
+    assert "flowchart LR" in imp["mermaid_diagram"]
+    assert "CHG[" in imp["mermaid_diagram"]
+    assert "DOWN[" in imp["mermaid_diagram"]
 
-    # 4. Generate & download DOCX and PDF
-    doc_resp = await client.post(
-        f"/api/v1/projects/{project.id}/documents",
-        json={
-            "template": "functional_help_guide",
-            "prompt": "Generate a functional help guide for the purchase module",
-        },
-        headers={CSRF_HEADER_NAME: csrf},
-    )
-    assert doc_resp.status_code == 202
-    doc_id = doc_resp.json()["id"]
-    assert doc_resp.json()["status"] == "completed", doc_resp.json().get("error_message")
+    # 4. Generate & download DOCX and PDF across all 5 templates
+    for template_name in (
+        "functional_help_guide",
+        "module_spec",
+        "role_permission_matrix",
+        "business_rules_catalog",
+        "project_overview",
+    ):
+        doc_resp = await client.post(
+            f"/api/v1/projects/{project.id}/documents",
+            json={
+                "template": template_name,
+                "prompt": f"Generate {template_name} for the purchase workflow",
+            },
+            headers={CSRF_HEADER_NAME: csrf},
+        )
+        assert doc_resp.status_code == 202
+        doc_id = doc_resp.json()["id"]
+        assert doc_resp.json()["status"] == "completed", doc_resp.json().get("error_message")
 
-    docx_dl = await client.get(
-        f"/api/v1/projects/{project.id}/documents/{doc_id}/download?format=docx"
-    )
-    assert docx_dl.status_code == 200
-    assert docx_dl.content[:2] == b"PK"  # ZIP-based DOCX signature
+        docx_dl = await client.get(
+            f"/api/v1/projects/{project.id}/documents/{doc_id}/download?format=docx"
+        )
+        assert docx_dl.status_code == 200
+        assert docx_dl.content[:2] == b"PK"  # ZIP-based DOCX signature
+        parsed_docx = DocxDocument(io.BytesIO(docx_dl.content))
+        doc_text = "\n".join(p.text for p in parsed_docx.paragraphs)
+        assert "Table of Contents" in doc_text
+        assert "fixture0001" in doc_text
 
-    pdf_dl = await client.get(
-        f"/api/v1/projects/{project.id}/documents/{doc_id}/download?format=pdf"
-    )
-    assert pdf_dl.status_code == 200
-    assert pdf_dl.content[:4] == b"%PDF"
+        pdf_dl = await client.get(
+            f"/api/v1/projects/{project.id}/documents/{doc_id}/download?format=pdf"
+        )
+        assert pdf_dl.status_code == 200
+        assert pdf_dl.content[:4] == b"%PDF"
+        assert b"%%EOF" in pdf_dl.content[-128:]
+
+    history_resp = await client.get(f"/api/v1/projects/{project.id}/documents")
+    assert history_resp.status_code == 200
+    assert len(history_resp.json()) == 5

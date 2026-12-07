@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelHeader } from "@/components/ui/Card";
 import { ErrorState, LoadingSkeleton } from "@/components/ui/StatePanels";
+import { MermaidDiagram } from "@/components/evidence/MermaidDiagram";
 
 interface ImpactResponse {
   proposed_change: string;
@@ -28,6 +29,7 @@ interface ImpactResponse {
   indicative_complexity: "Low" | "Medium" | "High";
   complexity_score: number;
   complexity_explanation: string;
+  mermaid_diagram?: string | null;
   complexity_signals: {
     files_touched: number;
     layers_crossed: string[];
@@ -149,6 +151,18 @@ export default function ProjectImpactPage() {
                 {result.complexity_explanation}
               </p>
             </Panel>
+
+            {result.mermaid_diagram ? (
+              <Panel>
+                <PanelHeader
+                  title="Impact Flow Diagram"
+                  description="Traced dependency flow across affected modules, architectural layers, and downstream callers."
+                />
+                <div className="p-4">
+                  <MermaidDiagram chart={result.mermaid_diagram} />
+                </div>
+              </Panel>
+            ) : null}
 
             <div className="grid gap-4 md:grid-cols-2">
               {[

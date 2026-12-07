@@ -1,0 +1,122 @@
+"""12-factor application configuration with strict startup validation."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_UNSAFE_JWT_DEFAULT = "dev-only-change-me-in-production-at-least-32-chars"
+_UNSAFE_FERNET_DEFAULT = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_env: Literal["development", "test", "staging", "production"] = "development"
+    app_name: str = "SourceWise"
+    log_level: str = "INFO"
+    debug: bool = False
+
+    # Database & Redis
+    database_url: str = (
+        "postgresql+asyncpg://sourcewise:sourcewise_dev_password@localhost:5432/sourcewise"
+    )
+    redis_url: str = "redis://localhost:6379/0"
+
+    # Security & Auth
+    jwt_secret_key: str = Field(default=_UNSAFE_JWT_DEFAULT, min_length=32)
+    jwt_access_token_ttl_minutes: int = Field(default=15, ge=5, le=120)
+    jwt_refresh_token_ttl_days: int = Field(default=7, ge=1, le=30)
+    token_encryption_key: str = _UNSAFE_FERNET_DEFAULT
+    token_encryption_previous_keys: str = ""
+    cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    cors_allowed_origins: str = "http://localhost:3000"
+
+    # Login lockout policy
+    login_max_failed_attempts: int = Field(default=5, ge=3, le=20)
+    login_lockout_base_seconds: int = Field(default=30, ge=5, le=300)
+
+    # LLM & Embeddings
+    llm_provider: Literal["anthropic", "openai", "fake"] = "anthropic"
+    llm_fast_model: str = "claude-3-5-haiku-latest"
+    llm_strong_model: str = "claude-sonnet-4-20250514"
+    anthropic_api_key: str = ""
+    openai_api_key: str = ""
+    openai_base_url: str = ""
+    embedding_provider: Literal["openai", "voyage", "fake"] = "openai"
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dimensions: int = Field(default=1536, ge=64, le=3072)
+    voyage_api_key: str = ""
+
+    # Cost & Ingestion Guardrails
+    global_daily_llm_budget_usd: float = Field(default=25.0, ge=0.1)
+    project_monthly_llm_budget_usd: float = Field(default=10.0, ge=0.1)
+    max_repo_size_mb: int = Field(default=250, ge=1, le=2048)
+    max_repo_files: int = Field(default=5000, ge=10, le=50000)
+    max_file_size_bytes: int = Field(default=524288, ge=1024, le=5242880)
+    ingestion_clone_timeout_seconds: int = Field(default=120, ge=10, le=600)
+
+    # Git Providers & SSRF
+    allowed_git_hosts: str = "github.com,gitlab.com"
+    gitlab_default_base_url: str = "https://gitlab.com"
+    allow_local_fixture_repos: bool = False
+
+    # Storage & Observability
+    artifact_storage_dir: str = "./storage/artifacts"
+    sentry_dsn: str = ""
+    otel_exporter_otlp_endpoint: str = ""
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = ""
+
+    # Demo Mode
+    demo_mode: bool = False
+    demo_readonly_email: str = "demo.pm@sourcewise.dev"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+
+    @property
+    def allowed_git_hosts_set(self) -> set[str]:
+        return {h.strip().lower() for h in self.allowed_git_hosts.split(",") if h.strip()}
+
+    @property
+    def previous_encryption_keys_list(self) -> list[str]:
+        return [k.strip() for k in self.token_encryption_previous_keys.split(",") if k.strip()]
+
+    @model_validator(mode="after")
+    def validate_production_safety(self) -> "Settings":
+        """Refuse to boot in production with insecure secrets, debug flags, or open CORS."""
+        if self.app_env == "production":
+            errors: list[str] = []
+            if self.jwt_secret_key == _UNSAFE_JWT_DEFAULT:
+                errors.append("JWT_SECRET_KEY must not use the development default in production.")
+            if self.token_encryption_key == _UNSAFE_FERNET_DEFAULT:
+                errors.append(
+                    "TOKEN_ENCRYPTION_KEY must not use the development default in production."
+                )
+            if self.debug:
+                errors.append("DEBUG must be false in production.")
+            if not self.cookie_secure:
+                errors.append("COOKIE_SECURE must be true in production.")
+            if "*" in self.cors_origins_list:
+                errors.append("CORS_ALLOWED_ORIGINS must not contain '*' in production.")
+            if errors:
+                raise ValueError("Unsafe production configuration: " + " ".join(errors))
+        return self
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached settings instance."""
+    return Settings()

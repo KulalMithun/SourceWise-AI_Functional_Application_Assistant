@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal, Protocol, TypeVar
 from uuid import UUID
 
@@ -122,9 +123,17 @@ async def check_llm_budgets(
     project_id: UUID | None = None,
 ) -> None:
     """Enforce hard daily global and monthly project spend caps."""
+    now = datetime.now(UTC)
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    month_start = day_start.replace(day=1)
+
     global_spent = float(
         (
-            await db.execute(select(func.coalesce(func.sum(LLMUsage.estimated_cost_usd), 0.0)))
+            await db.execute(
+                select(func.coalesce(func.sum(LLMUsage.estimated_cost_usd), 0.0)).where(
+                    LLMUsage.created_at >= day_start
+                )
+            )
         ).scalar_one()
     )
     if global_spent >= settings.global_daily_llm_budget_usd:
@@ -141,6 +150,7 @@ async def check_llm_budgets(
                     select(func.coalesce(func.sum(LLMUsage.estimated_cost_usd), 0.0)).where(
                         LLMUsage.organization_id == organization_id,
                         LLMUsage.project_id == project_id,
+                        LLMUsage.created_at >= month_start,
                     )
                 )
             ).scalar_one()

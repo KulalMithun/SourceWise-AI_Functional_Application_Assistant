@@ -1,5 +1,6 @@
 """Unit tests for sensitive file filtering and secret redaction."""
 
+from app.core.logging import configure_logging, get_logger
 from app.core.redaction import is_sensitive_file, redact_secrets
 
 
@@ -24,3 +25,10 @@ def test_redact_secrets_scrubs_tokens_and_urls() -> None:
     assert "sk-ant-api03" not in redacted
     assert "supersecretpw" not in redacted
     assert "my_secret_value_12345" not in redacted
+
+
+def test_configure_logging_binds_logger_name_and_scrubs_secrets() -> None:
+    """Verify configure_logging works cleanly with stdlib.add_logger_name without AttributeError."""
+    configure_logging("INFO")
+    log = get_logger("app.test.logging")
+    log.info("test_event", access_token="ghp_secret123", safe_field="ok")

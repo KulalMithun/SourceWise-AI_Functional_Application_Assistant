@@ -16,6 +16,8 @@ const config: Config = {
         "text-muted": "var(--text-muted)",
         accent: "var(--accent)",
         "accent-hover": "var(--accent-hover)",
+        "accent-solid": "var(--accent-solid)",
+        "accent-solid-hover": "var(--accent-solid-hover)",
         "accent-tint": "var(--accent-tint)",
         success: "var(--success)",
         "success-bg": "var(--success-bg)",

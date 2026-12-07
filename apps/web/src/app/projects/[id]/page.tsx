@@ -120,7 +120,7 @@ export default function ProjectBriefPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 href={`/projects/${projectId}/qa`}
-                className="inline-flex h-9 items-center gap-2 rounded-control bg-accent px-3.5 text-[13px] font-medium text-white hover:bg-accent-hover"
+                className="inline-flex h-9 items-center gap-2 rounded-control bg-accent-solid px-3.5 text-[13px] font-medium text-white hover:bg-accent-solid-hover"
               >
                 <MessageSquare className="h-4 w-4" strokeWidth={1.5} />
                 Ask Q&A

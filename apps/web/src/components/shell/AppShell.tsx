@@ -51,6 +51,15 @@ export function AppShell({
     }
   }, [loading, user, router]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
   if (loading || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg text-[13px] text-text-secondary">
@@ -202,6 +211,13 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen bg-bg text-text">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-accent-solid focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-white"
+      >
+        Skip to main content
+      </a>
+
       {/* Desktop Sidebar */}
       <aside className="hidden w-60 shrink-0 border-r border-border bg-surface lg:block">
         {sidebarContent}
@@ -209,7 +225,12 @@ export function AppShell({
 
       {/* Mobile Drawer */}
       {mobileOpen ? (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
+        <div
+          className="fixed inset-0 z-40 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation drawer"
+        >
           <div className="w-64 border-r border-border bg-surface">{sidebarContent}</div>
           <div
             className="flex-1 bg-black/40"
@@ -227,6 +248,7 @@ export function AppShell({
               onClick={() => setMobileOpen((o) => !o)}
               className="rounded-control border border-border p-1.5 text-text-secondary lg:hidden"
               aria-label="Toggle navigation menu"
+              aria-expanded={mobileOpen}
             >
               {mobileOpen ? (
                 <X className="h-4 w-4" strokeWidth={1.5} />
@@ -276,7 +298,13 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6"
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

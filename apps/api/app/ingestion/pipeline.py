@@ -248,133 +248,164 @@ async def run_ingestion_pipeline(
 
         await execute_stage("validate_repo", _stage_validate)
 
-        # Stage 2 & 3 & 4 inside isolated temp clone lifecycle so clone is always cleaned up
-        with clone_repository_safely(
-            repo_url=project.repo_url,
-            branch=run.branch,
-            token=repo_token,
-            settings=settings,
-        ) as workspace:
+        need_clone_phase = any(
+            stages[name].status != "completed"
+            for name in ("shallow_clone", "filter_files", "parse_ast")
+        )
 
-            async def _stage_clone() -> None:
-                run.commit_sha = workspace.commit_sha
-                stages[
-                    "shallow_clone"
-                ].detail_message = f"Cloned commit {workspace.commit_sha[:12]}"
+        # Stage 2, 3 & 4 inside isolated temp clone lifecycle so clone is always cleaned up
+        if need_clone_phase:
+            with clone_repository_safely(
+                repo_url=project.repo_url,
+                branch=run.branch,
+                token=repo_token,
+                settings=settings,
+            ) as workspace:
 
-            await execute_stage("shallow_clone", _stage_clone)
+                async def _stage_clone() -> None:
+                    run.commit_sha = workspace.commit_sha
+                    stages[
+                        "shallow_clone"
+                    ].detail_message = f"Cloned commit {workspace.commit_sha[:12]}"
 
-            if workspace.is_empty:
-                raise AppError(
-                    status_code=400,
-                    title="Empty Repository",
-                    detail="The selected branch contains no files to analyze.",
-                )
+                await execute_stage("shallow_clone", _stage_clone)
 
-            async def _stage_filter() -> None:
-                nonlocal filter_summary
-                filter_summary = filter_repository_files(workspace.root_dir, settings)
-                stages["filter_files"].detail_message = (
-                    f"Accepted {len(filter_summary.files)} files, "
-                    f"skipped {filter_summary.skipped_count}."
-                )
-
-            await execute_stage("filter_files", _stage_filter)
-
-            async def _stage_parse() -> None:
-                assert filter_summary is not None
-                # Cache previous file summaries/embeddings by content_hash before replacing
-                existing_files = (
-                    (
-                        await db.execute(
-                            select(SourceFile).where(SourceFile.project_id == project.id)
-                        )
+                if workspace.is_empty:
+                    raise AppError(
+                        status_code=400,
+                        title="Empty Repository",
+                        detail="The selected branch contains no files to analyze.",
                     )
-                    .scalars()
-                    .all()
-                )
-                cached_summaries = {f.content_hash: f.summary for f in existing_files if f.summary}
 
-                await db.execute(delete(Chunk).where(Chunk.project_id == project.id))
-                await db.execute(delete(Symbol).where(Symbol.project_id == project.id))
-                await db.execute(delete(SourceFile).where(SourceFile.project_id == project.id))
-                await db.flush()
-
-                for f in filter_summary.files:
-                    lang = detect_language(f.relative_path)
-                    parsed = parse_and_extract_file(
-                        file_path=f.relative_path,
-                        language=lang,
-                        module_name=f.module_name,
-                        content=f.content,
+                async def _stage_filter() -> None:
+                    nonlocal filter_summary
+                    filter_summary = filter_repository_files(workspace.root_dir, settings)
+                    stages["filter_files"].detail_message = (
+                        f"Accepted {len(filter_summary.files)} files, "
+                        f"skipped {filter_summary.skipped_count}."
                     )
-                    src_row = SourceFile(
-                        project_id=project.id,
-                        ingestion_run_id=run.id,
-                        path=f.relative_path,
-                        language=parsed.language,
-                        framework=parsed.framework,
-                        module_name=parsed.module_name,
-                        content_hash=f.content_hash,
-                        line_count=f.line_count,
-                        size_bytes=f.size_bytes,
-                        content=f.content,
-                        summary=cached_summaries.get(f.content_hash),
-                        is_fallback_parsed=parsed.is_fallback_parsed,
-                    )
-                    db.add(src_row)
-                    await db.flush()
 
-                    sym_rows_by_qname: dict[str, Symbol] = {}
-                    for sym in parsed.symbols:
-                        sym_row = Symbol(
-                            project_id=project.id,
-                            source_file_id=src_row.id,
-                            name=sym.name,
-                            qualified_name=sym.qualified_name,
-                            kind=sym.kind,
-                            signature=sym.signature,
-                            docstring=sym.docstring,
-                            line_start=sym.line_start,
-                            line_end=sym.line_end,
-                            metadata_json={
-                                "calls": list(sym.calls),
-                                "decorators": list(sym.decorators),
-                            },
-                        )
-                        db.add(sym_row)
-                        sym_rows_by_qname[sym.qualified_name] = sym_row
-                    await db.flush()
+                await execute_stage("filter_files", _stage_filter)
 
-                    for ch in parsed.chunks:
-                        import hashlib
-
-                        ch_hash = hashlib.sha256(ch.content.encode("utf-8")).hexdigest()
-                        sym_id = (
-                            sym_rows_by_qname[ch.symbol_name].id
-                            if ch.symbol_name and ch.symbol_name in sym_rows_by_qname
-                            else None
-                        )
-                        db.add(
-                            Chunk(
-                                project_id=project.id,
-                                source_file_id=src_row.id,
-                                symbol_id=sym_id,
-                                chunk_index=ch.chunk_index,
-                                symbol_name=ch.symbol_name,
-                                file_path=f.relative_path,
-                                content=ch.content,
-                                content_hash=ch_hash,
-                                line_start=ch.line_start,
-                                line_end=ch.line_end,
+                async def _stage_parse() -> None:
+                    assert filter_summary is not None
+                    # Cache previous file summaries by content_hash before replacing
+                    existing_files = (
+                        (
+                            await db.execute(
+                                select(SourceFile).where(SourceFile.project_id == project.id)
                             )
                         )
-                    parsed_pairs.append((src_row.id, parsed))
+                        .scalars()
+                        .all()
+                    )
+                    cached_summaries = {
+                        f.content_hash: f.summary for f in existing_files if f.summary
+                    }
 
-                await db.flush()
-                stages["parse_ast"].detail_message = f"Parsed {len(parsed_pairs)} source files."
+                    await db.execute(delete(Chunk).where(Chunk.project_id == project.id))
+                    await db.execute(delete(Symbol).where(Symbol.project_id == project.id))
+                    await db.execute(delete(SourceFile).where(SourceFile.project_id == project.id))
+                    await db.flush()
 
-            await execute_stage("parse_ast", _stage_parse)
+                    for f in filter_summary.files:
+                        lang = detect_language(f.relative_path)
+                        parsed = parse_and_extract_file(
+                            file_path=f.relative_path,
+                            language=lang,
+                            module_name=f.module_name,
+                            content=f.content,
+                        )
+                        src_row = SourceFile(
+                            project_id=project.id,
+                            ingestion_run_id=run.id,
+                            path=f.relative_path,
+                            language=parsed.language,
+                            framework=parsed.framework,
+                            module_name=parsed.module_name,
+                            content_hash=f.content_hash,
+                            line_count=f.line_count,
+                            size_bytes=f.size_bytes,
+                            content=f.content,
+                            summary=cached_summaries.get(f.content_hash),
+                            is_fallback_parsed=parsed.is_fallback_parsed,
+                        )
+                        db.add(src_row)
+                        await db.flush()
+
+                        sym_rows_by_qname: dict[str, Symbol] = {}
+                        for sym in parsed.symbols:
+                            sym_row = Symbol(
+                                project_id=project.id,
+                                source_file_id=src_row.id,
+                                name=sym.name,
+                                qualified_name=sym.qualified_name,
+                                kind=sym.kind,
+                                signature=sym.signature,
+                                docstring=sym.docstring,
+                                line_start=sym.line_start,
+                                line_end=sym.line_end,
+                                metadata_json={
+                                    "calls": list(sym.calls),
+                                    "decorators": list(sym.decorators),
+                                },
+                            )
+                            db.add(sym_row)
+                            sym_rows_by_qname[sym.qualified_name] = sym_row
+                        await db.flush()
+
+                        for ch in parsed.chunks:
+                            import hashlib
+
+                            ch_hash = hashlib.sha256(ch.content.encode("utf-8")).hexdigest()
+                            sym_id = (
+                                sym_rows_by_qname[ch.symbol_name].id
+                                if ch.symbol_name and ch.symbol_name in sym_rows_by_qname
+                                else None
+                            )
+                            db.add(
+                                Chunk(
+                                    project_id=project.id,
+                                    source_file_id=src_row.id,
+                                    symbol_id=sym_id,
+                                    chunk_index=ch.chunk_index,
+                                    symbol_name=ch.symbol_name,
+                                    file_path=f.relative_path,
+                                    content=ch.content,
+                                    content_hash=ch_hash,
+                                    line_start=ch.line_start,
+                                    line_end=ch.line_end,
+                                )
+                            )
+                        parsed_pairs.append((src_row.id, parsed))
+
+                    await db.flush()
+                    stages["parse_ast"].detail_message = f"Parsed {len(parsed_pairs)} source files."
+
+                await execute_stage("parse_ast", _stage_parse)
+
+        # When resuming past parse_ast, reconstruct parsed_pairs from persisted SourceFile rows
+        if not parsed_pairs and (
+            stages["build_graph"].status != "completed"
+            or stages["llm_enrichment"].status != "completed"
+        ):
+            persisted_files = (
+                (await db.execute(select(SourceFile).where(SourceFile.project_id == project.id)))
+                .scalars()
+                .all()
+            )
+            for sf in persisted_files:
+                parsed_pairs.append(
+                    (
+                        sf.id,
+                        parse_and_extract_file(
+                            file_path=sf.path,
+                            language=sf.language,
+                            module_name=sf.module_name,
+                            content=sf.content,
+                        ),
+                    )
+                )
 
         # Stage 5: Build dependency graph
         async def _stage_graph() -> None:

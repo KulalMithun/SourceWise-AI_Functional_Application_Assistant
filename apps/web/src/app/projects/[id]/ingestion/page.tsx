@@ -22,6 +22,7 @@ interface StageItem {
   duration_ms?: number | null;
   detail_message?: string | null;
   error_message?: string | null;
+  started_at?: string | null;
 }
 
 interface IngestionRunItem {
@@ -31,8 +32,19 @@ interface IngestionRunItem {
   commit_sha?: string | null;
   status: string;
   error_message?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
   created_at: string;
   stages: StageItem[];
+}
+
+function formatElapsed(startIso?: string | null, endIso?: string | null): string | null {
+  if (!startIso) return null;
+  const startMs = new Date(startIso).getTime();
+  const endMs = endIso ? new Date(endIso).getTime() : Date.now();
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
+  const sec = Math.max(0, Math.round((endMs - startMs) / 1000));
+  return `${sec}s`;
 }
 
 export default function ProjectIngestionPage() {
@@ -164,7 +176,11 @@ export default function ProjectIngestionPage() {
           <Panel>
             <PanelHeader
               title={`Run ${activeRun.id.slice(0, 8)} (${activeRun.branch})`}
-              description={`Started ${formatRelativeTime(activeRun.created_at)} · Commit ${shortSha(activeRun.commit_sha)}`}
+              description={`Started ${formatRelativeTime(activeRun.created_at)} · Commit ${shortSha(activeRun.commit_sha)}${
+                formatElapsed(activeRun.started_at, activeRun.completed_at)
+                  ? ` · Elapsed ${formatElapsed(activeRun.started_at, activeRun.completed_at)}`
+                  : ""
+              }`}
               actions={
                 <div className="flex items-center gap-2">
                   <StatusBadge status={activeRun.status} />

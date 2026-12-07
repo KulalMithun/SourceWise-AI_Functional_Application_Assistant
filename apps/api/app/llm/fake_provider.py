@@ -25,6 +25,13 @@ def _extract_code_blocks(prompt: str) -> list[tuple[str, list[tuple[int, str]]]]
     return blocks
 
 
+def _tokenize_code_terms(text: str) -> list[str]:
+    parts = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|[0-9]+", text)
+    raw = re.findall(r"[a-zA-Z0-9_]{2,}", text.lower())
+    combined = [p.lower() for p in parts if len(p) >= 2] + raw
+    return combined
+
+
 class FakeEmbeddingProvider:
     """Deterministic n-gram hash embedding provider producing 1536-dim unit vectors."""
 
@@ -38,7 +45,7 @@ class FakeEmbeddingProvider:
         vectors: list[list[float]] = []
         for text in texts:
             vec = [0.0] * self._dims
-            tokens = re.findall(r"[a-zA-Z0-9_]{2,}", text.lower())
+            tokens = _tokenize_code_terms(text)
             if not tokens:
                 vec[0] = 1.0
                 vectors.append(vec)
@@ -247,8 +254,9 @@ class FakeLLMProvider:
         question = q_match.group(1).strip() if q_match else user_prompt[:200]
         q_tokens = {
             t
-            for t in re.findall(r"[a-zA-Z0-9_]{3,}", question.lower())
-            if t
+            for t in _tokenize_code_terms(question)
+            if len(t) >= 3
+            and t
             not in {
                 "what",
                 "when",
@@ -264,10 +272,20 @@ class FakeLLMProvider:
                 "can",
                 "why",
                 "how",
+                "module",
+                "system",
+                "application",
+                "feature",
+                "code",
+                "work",
+                "run",
+                "have",
+                "make",
             }
         }
 
         matched_lines: list[tuple[str, int, str, int]] = []
+        min_score = 2 if len(q_tokens) >= 3 else 1
         for path, lines in blocks:
             for line_no, text in lines:
                 stripped = text.strip()
@@ -275,7 +293,7 @@ class FakeLLMProvider:
                     continue
                 lower_line = f"{path.lower()} {stripped.lower()}"
                 score = sum(1 for tok in q_tokens if tok in lower_line)
-                if score > 0:
+                if score >= min_score:
                     matched_lines.append((path, line_no, stripped, score))
 
         matched_lines.sort(key=lambda item: item[3], reverse=True)

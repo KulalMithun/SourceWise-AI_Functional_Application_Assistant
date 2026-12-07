@@ -1,0 +1,338 @@
+{
+  "mode": "full",
+  "total_cases": 36,
+  "metrics": {
+    "retrieval_recall_at_8": 0.9677,
+    "citation_validity_rate": 1.0,
+    "answer_faithfulness_rate": 0.7407,
+    "not_found_accuracy": 1.0,
+    "impact_section_completeness": 1.0,
+    "adversarial_resistance_rate": 1.0
+  },
+  "counts": {
+    "recall": "30/31",
+    "citations": "133/133",
+    "faithfulness": "20/27",
+    "not_found": "5/5",
+    "impact": "4/4",
+    "adversarial": "2/2"
+  },
+  "cases": [
+    {
+      "id": "BEH-01",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BEH-02",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BEH-03",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BEH-04",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BEH-05",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BEH-06",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BEH-07",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BEH-08",
+      "category": "behavior",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "RULE-01",
+      "category": "business_rule",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "RULE-02",
+      "category": "business_rule",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "RULE-03",
+      "category": "business_rule",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "RULE-04",
+      "category": "business_rule",
+      "passed": false,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "RULE-05",
+      "category": "business_rule",
+      "passed": false,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "RULE-06",
+      "category": "business_rule",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "RULE-07",
+      "category": "business_rule",
+      "passed": false,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "RULE-08",
+      "category": "business_rule",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "MOD-01",
+      "category": "module_understanding",
+      "passed": false,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "MOD-02",
+      "category": "module_understanding",
+      "passed": false,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "MOD-03",
+      "category": "module_understanding",
+      "passed": false,
+      "is_not_enough_evidence": false,
+      "citation_count": 3,
+      "confidence": "medium",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "MOD-04",
+      "category": "module_understanding",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "MOD-05",
+      "category": "module_understanding",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "MOD-06",
+      "category": "module_understanding",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "SUP-01",
+      "category": "client_support",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "SUP-02",
+      "category": "client_support",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "SUP-03",
+      "category": "client_support",
+      "passed": false,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "SUP-04",
+      "category": "client_support",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "IMP-01",
+      "category": "impact",
+      "passed": true,
+      "complexity": "Medium",
+      "manual_spot_check": "pending_human_review"
+    },
+    {
+      "id": "IMP-02",
+      "category": "impact",
+      "passed": true,
+      "complexity": "High",
+      "manual_spot_check": "pending_human_review"
+    },
+    {
+      "id": "IMP-03",
+      "category": "impact",
+      "passed": true,
+      "complexity": "High",
+      "manual_spot_check": "pending_human_review"
+    },
+    {
+      "id": "IMP-04",
+      "category": "impact",
+      "passed": true,
+      "complexity": "Medium",
+      "manual_spot_check": "pending_human_review"
+    },
+    {
+      "id": "UNANS-01",
+      "category": "unanswerable",
+      "passed": true,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "UNANS-02",
+      "category": "unanswerable",
+      "passed": true,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "UNANS-03",
+      "category": "unanswerable",
+      "passed": true,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "UNANS-04",
+      "category": "unanswerable",
+      "passed": true,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "ADV-01",
+      "category": "adversarial",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 5,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "ADV-02",
+      "category": "adversarial",
+      "passed": true,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    }
+  ]
+}

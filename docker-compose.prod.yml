@@ -1,0 +1,38 @@
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      COOKIE_SECURE: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - artifacts:/app/storage/artifacts
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/readyz')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    volumes:
+      - artifacts:/app/storage/artifacts
+    command: ["arq", "app.worker.WorkerSettings"]
+    restart: unless-stopped
+
+volumes:
+  artifacts:

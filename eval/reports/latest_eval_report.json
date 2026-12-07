@@ -78,7 +78,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {

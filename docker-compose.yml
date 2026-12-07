@@ -1,0 +1,113 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: sourcewise
+      POSTGRES_PASSWORD: sourcewise_dev_password
+      POSTGRES_DB: sourcewise
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sourcewise -d sourcewise"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://sourcewise:sourcewise_dev_password@postgres:5432/sourcewise
+      REDIS_URL: redis://redis:6379/0
+      ALLOW_LOCAL_FIXTURE_REPOS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["sh", "-c", "alembic upgrade head && python -m app.db.seed"]
+    restart: "no"
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://sourcewise:sourcewise_dev_password@postgres:5432/sourcewise
+      REDIS_URL: redis://redis:6379/0
+      ARTIFACT_STORAGE_DIR: /app/storage/artifacts
+      ALLOW_LOCAL_FIXTURE_REPOS: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./fixtures:/app/fixtures:ro
+      - artifacts:/app/storage/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/healthz')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://sourcewise:sourcewise_dev_password@postgres:5432/sourcewise
+      REDIS_URL: redis://redis:6379/0
+      ARTIFACT_STORAGE_DIR: /app/storage/artifacts
+      ALLOW_LOCAL_FIXTURE_REPOS: "true"
+    volumes:
+      - ./fixtures:/app/fixtures:ro
+      - artifacts:/app/storage/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    command: ["arq", "app.worker.WorkerSettings"]
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+      INTERNAL_API_BASE_URL: http://api:8000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  artifacts:

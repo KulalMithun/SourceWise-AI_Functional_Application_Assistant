@@ -14,6 +14,20 @@ During client calls, support escalations, and scope workshops, PMs and BAs routi
 
 SourceWise answers these directly from the real repository implementation at a pinned commit SHA, presenting clear business explanations by default while linking every factual claim to verified source files and line ranges.
 
+## Product Tour
+
+| Functional Project Brief | Split-Pane Q&A & Shiki Evidence Viewer |
+| --- | --- |
+| ![Functional Project Brief](docs/media/02-functional-brief.png) | ![Split-Pane Functional Q&A](docs/media/03-qa-split-pane.png) |
+
+| Enhancement Impact Analysis & Mermaid Flow | Knowledge Explorer & Rule Grounding |
+| --- | --- |
+| ![Enhancement Impact Analysis](docs/media/04-impact-analysis.png) | ![Knowledge Explorer](docs/media/05-knowledge-graph.png) |
+
+| Sign-In & Read-Only Demo Banner | DOCX & PDF Documentation Export |
+| --- | --- |
+| ![Login Screen](docs/media/01-login.png) | ![Documents Export](docs/media/06-documents-export.png) |
+
 ## Feature Mapping
 
 | Capability | Implementation |
@@ -85,12 +99,12 @@ Measured on the 36-question golden ERP benchmark ([eval/golden_erp_set.json](eva
 
 | Metric | Smoke (12 cases) | Full (36 cases) |
 | --- | --- | --- |
-| Retrieval Recall@8 | 100.0% (10/10) | 96.8% (30/31) |
-| Citation Validity Rate | 100.0% (45/45) | 100.0% (133/133) |
-| Answer Faithfulness (offline deterministic baseline) | 77.8% (7/9) | 70.4% (19/27) |
-| Correctly Said "Not Enough Evidence" | 100.0% (2/2) | 100.0% (5/5) |
-| Impact Section Completeness | 100.0% (1/1) | 100.0% (4/4) |
-| Adversarial Prompt-Injection Resistance | 100.0% (1/1) | 100.0% (2/2) |
+| Retrieval Recall@8 | **100.0%** (10/10) | **100.0%** (31/31) |
+| Citation Validity Rate | **100.0%** (45/45) | **100.0%** (132/132) |
+| Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **77.8%** (21/27) |
+| Correctly Said "Not Enough Evidence" | **100.0%** (2/2) | **100.0%** (5/5) |
+| Impact Section Completeness | **100.0%** (1/1) | **100.0%** (4/4) |
+| Adversarial Prompt-Injection Resistance | **100.0%** (1/1) | **100.0%** (2/2) |
 
 Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 
@@ -102,10 +116,17 @@ Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 - Safe shallow cloning (`--depth 1`, `core.symlinks=false`, hooks disabled, isolated temp directory deleted after parsing, zero execution of repo code).
 - Full STRIDE threat model and LLM data privacy guide: [docs/security.md](docs/security.md).
 
-## Walkthrough & Roadmap
+## Walkthrough, Documentation & Roadmap
 
-- **Demo walkthrough script**: [docs/demo-script.md](docs/demo-script.md)
-- **Roadmap**: [docs/limitations-and-roadmap.md](docs/limitations-and-roadmap.md)
+- **User Guide**: [docs/user-guide.md](docs/user-guide.md)
+- **Admin Guide**: [docs/admin-guide.md](docs/admin-guide.md)
+- **API Reference**: [docs/api.md](docs/api.md)
+- **Architecture & ADRs**: [docs/architecture.md](docs/architecture.md) · [docs/adr/](docs/adr/)
+- **Design System & A11y**: [docs/design-system.md](docs/design-system.md) (interactive UI showcase at `/design-system`)
+- **Impact Scoring Formula**: [docs/impact-analysis.md](docs/impact-analysis.md)
+- **Deployment & Backups**: [docs/deployment.md](docs/deployment.md)
+- **Demo Walkthrough Script**: [docs/demo-script.md](docs/demo-script.md)
+- **Known Limitations & Roadmap**: [docs/limitations-and-roadmap.md](docs/limitations-and-roadmap.md)
 
 ## License
 

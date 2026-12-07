@@ -1,4 +1,4 @@
-.PHONY: dev dev-api dev-worker dev-web migrate seed lint test eval build clean
+.PHONY: dev dev-api dev-worker dev-web migrate seed lint test eval eval-full build clean
 
 dev:
 	docker compose up --build
@@ -27,7 +27,10 @@ test:
 	cd apps/web && npm run test
 
 eval:
-	cd apps/api && python -m eval.run_eval --mode smoke
+	cd apps/api && PYTHONPATH=../.. python -m eval.run_eval --mode smoke
+
+eval-full:
+	cd apps/api && PYTHONPATH=../.. python -m eval.run_eval --mode full
 
 build:
 	cd apps/web && npm run build

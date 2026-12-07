@@ -12,9 +12,13 @@ from redis.asyncio import Redis
 
 from app.api.v1.admin import router as admin_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.documents import router as documents_router
 from app.api.v1.health import router as health_router
+from app.api.v1.impact import router as impact_router
 from app.api.v1.ingestions import router as ingestions_router
+from app.api.v1.knowledge import router as knowledge_router
 from app.api.v1.projects import router as projects_router
+from app.api.v1.qa import router as qa_router
 from app.core.config import Settings, get_settings
 from app.core.csrf import SecurityHeadersMiddleware
 from app.core.exceptions import register_exception_handlers
@@ -105,6 +109,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(admin_router, prefix=api_prefix)
     app.include_router(projects_router, prefix=api_prefix)
     app.include_router(ingestions_router, prefix=api_prefix)
+    app.include_router(knowledge_router, prefix=api_prefix)
+    app.include_router(qa_router, prefix=api_prefix)
+    app.include_router(impact_router, prefix=api_prefix)
+    app.include_router(documents_router, prefix=api_prefix)
     return app
 
 

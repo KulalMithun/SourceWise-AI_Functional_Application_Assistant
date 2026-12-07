@@ -1,0 +1,181 @@
+"""Integration test for Q&A, impact analysis, knowledge explorer, and DOCX/PDF export."""
+
+from collections.abc import AsyncGenerator
+from pathlib import Path
+
+import pytest
+from app.core.config import Settings
+from app.core.csrf import CSRF_HEADER_NAME
+from app.core.security import hash_password
+from app.db import models  # noqa: F401
+from app.db.base import Base
+from app.db.models import IngestionRun, Organization, Project, ProjectMember, User
+from app.db.session import get_db_session
+from app.ingestion.pipeline import run_ingestion_pipeline
+from app.main import create_app
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+
+@pytest.fixture
+async def seeded_ready_client(
+    test_settings: Settings, tmp_path: Path
+) -> AsyncGenerator[tuple[AsyncClient, Project], None]:
+    test_settings.artifact_storage_dir = str(tmp_path / "artifacts")
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with factory() as session:
+            yield session
+
+    app = create_app(test_settings)
+    app.dependency_overrides[get_db_session] = override_get_db
+
+    async with factory() as db:
+        org = Organization(name="Northstar", slug="northstar-qa")
+        db.add(org)
+        await db.flush()
+
+        pm = User(
+            organization_id=org.id,
+            email="pm@example.com",
+            full_name="Priya PM",
+            password_hash=hash_password("MemberAPass0rd!"),
+            role="member",
+        )
+        db.add(pm)
+        await db.flush()
+
+        project = Project(
+            organization_id=org.id,
+            name="Northstar ERP",
+            slug="northstar-erp",
+            provider="github",
+            repo_url="fixture://erp_sample",
+            default_branch="main",
+            status="queued",
+        )
+        db.add(project)
+        await db.flush()
+
+        db.add(ProjectMember(project_id=project.id, user_id=pm.id, granted_by_user_id=pm.id))
+        run = IngestionRun(
+            project_id=project.id, trigger_user_id=pm.id, branch="main", status="queued"
+        )
+        db.add(run)
+        await db.commit()
+
+        await run_ingestion_pipeline(db, run_id=run.id, settings=test_settings)
+        await db.refresh(project)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        yield client, project
+
+    await engine.dispose()
+
+
+async def test_qa_impact_knowledge_and_doc_download(
+    seeded_ready_client: tuple[AsyncClient, Project],
+) -> None:
+    client, project = seeded_ready_client
+    login_resp = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "pm@example.com", "password": "MemberAPass0rd!"},
+    )
+    assert login_resp.status_code == 200
+    csrf = login_resp.json()["csrf_token"]
+
+    # 1. Project brief & knowledge explorer
+    brief = await client.get(f"/api/v1/projects/{project.id}/brief")
+    assert brief.status_code == 200
+    assert brief.json()["analyzed_commit_sha"] == "fixture0001"
+    assert len(brief.json()["modules"]) >= 4
+
+    knowledge = await client.get(f"/api/v1/projects/{project.id}/knowledge?item_type=BusinessRule")
+    assert knowledge.status_code == 200
+    assert len(knowledge.json()["items"]) >= 1
+
+    graph = await client.get(f"/api/v1/projects/{project.id}/graph?level=all")
+    assert graph.status_code == 200
+    assert len(graph.json()["edges"]) >= 5
+
+    # 2. Functional Q&A with verified citations + not-enough-evidence path
+    conv_resp = await client.post(
+        f"/api/v1/projects/{project.id}/conversations",
+        json={"title": "Order Rules"},
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert conv_resp.status_code == 201
+    conv_id = conv_resp.json()["id"]
+
+    qa_resp = await client.post(
+        f"/api/v1/projects/{project.id}/conversations/{conv_id}/ask",
+        json={"question": "Can we allow partial shipment of a sales order?"},
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert qa_resp.status_code == 200
+    ans = qa_resp.json()["answer"]
+    assert ans["is_not_enough_evidence"] is False
+    assert len(ans["citations"]) >= 1
+    assert all(c["verified"] is True for c in ans["citations"])
+
+    # Unanswerable question -> not_enough_evidence
+    unans_resp = await client.post(
+        f"/api/v1/projects/{project.id}/conversations/{conv_id}/ask",
+        json={"question": "What cryptocurrency mining algorithm does the payroll module run?"},
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert unans_resp.status_code == 200
+    assert unans_resp.json()["answer"]["is_not_enough_evidence"] is True
+
+    # Feedback
+    fb_resp = await client.post(
+        f"/api/v1/projects/{project.id}/messages/{qa_resp.json()['message_id']}/feedback",
+        json={"rating": "up", "comment": "Clear business explanation"},
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert fb_resp.status_code == 204
+
+    # 3. Impact analysis
+    impact_resp = await client.post(
+        f"/api/v1/projects/{project.id}/impact-analysis",
+        json={
+            "proposed_change": (
+                "Allow a purchase order to have multiple approval levels instead of one"
+            )
+        },
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert impact_resp.status_code == 200
+    imp = impact_resp.json()
+    assert imp["indicative_complexity"] in {"Low", "Medium", "High"}
+    assert "complexity_signals" in imp
+
+    # 4. Generate & download DOCX and PDF
+    doc_resp = await client.post(
+        f"/api/v1/projects/{project.id}/documents",
+        json={
+            "template": "functional_help_guide",
+            "prompt": "Generate a functional help guide for the purchase module",
+        },
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert doc_resp.status_code == 202
+    doc_id = doc_resp.json()["id"]
+    assert doc_resp.json()["status"] == "completed", doc_resp.json().get("error_message")
+
+    docx_dl = await client.get(
+        f"/api/v1/projects/{project.id}/documents/{doc_id}/download?format=docx"
+    )
+    assert docx_dl.status_code == 200
+    assert docx_dl.content[:2] == b"PK"  # ZIP-based DOCX signature
+
+    pdf_dl = await client.get(
+        f"/api/v1/projects/{project.id}/documents/{doc_id}/download?format=pdf"
+    )
+    assert pdf_dl.status_code == 200
+    assert pdf_dl.content[:4] == b"%PDF"

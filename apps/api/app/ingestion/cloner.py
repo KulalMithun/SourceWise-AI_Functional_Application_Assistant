@@ -55,6 +55,19 @@ def _scrub_token_from_text(text: str, token: str | None) -> str:
     return text.replace(token, "[REDACTED_TOKEN]")
 
 
+def _resolve_fixture_dir(fixture_name: str) -> Path:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        candidate = parent / "fixtures" / fixture_name
+        if candidate.exists() and candidate.is_dir():
+            return candidate
+    raise AppError(
+        status_code=404,
+        title="Fixture Repository Missing",
+        detail=f"Fixture '{fixture_name}' was not found.",
+    )
+
+
 @contextmanager
 def clone_repository_safely(
     *,
@@ -71,13 +84,7 @@ def clone_repository_safely(
     try:
         if validated_url.startswith("fixture://"):
             fixture_name = validated_url.removeprefix("fixture://").strip("/")
-            src_dir = Path(__file__).resolve().parents[4] / "fixtures" / fixture_name
-            if not src_dir.exists():
-                raise AppError(
-                    status_code=404,
-                    title="Fixture Repository Missing",
-                    detail=f"Fixture '{fixture_name}' was not found.",
-                )
+            src_dir = _resolve_fixture_dir(fixture_name)
             shutil.copytree(src_dir, repo_dir, symlinks=False)
             commit_sha = "fixture0001"
             is_empty = not any(p.is_file() for p in repo_dir.rglob("*"))

@@ -35,6 +35,20 @@ async def readyz(
         checks["database"] = "unavailable"
         healthy = False
 
+    if checks.get("database") == "ok" and db.bind and db.bind.dialect.name == "postgresql":
+        try:
+            ver = (
+                await db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+            ).scalar_one_or_none()
+            checks["migrations"] = "ok" if ver else "pending"
+            if not ver:
+                healthy = False
+        except Exception:
+            checks["migrations"] = "pending"
+            healthy = False
+    elif checks.get("database") == "ok":
+        checks["migrations"] = "ok"
+
     redis_client = getattr(request.app.state, "redis", None)
     if redis_client is not None:
         try:

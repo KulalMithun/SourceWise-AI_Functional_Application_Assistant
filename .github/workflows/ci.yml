@@ -120,17 +120,33 @@ jobs:
           pip install -e ".[dev]"
           alembic upgrade head
           python -m app.db.seed
-      - name: Install web & Playwright
+      - name: Build & start API + Web for Playwright E2E
         working-directory: apps/web
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
         run: |
           npm ci
           npx playwright install --with-deps chromium
+          npm run build
       - name: Run Playwright E2E
-        working-directory: apps/web
         env:
+          DATABASE_URL: postgresql+asyncpg://sourcewise:sourcewise_dev_password@localhost:5432/sourcewise
+          REDIS_URL: redis://localhost:6379/0
           LLM_PROVIDER: fake
           EMBEDDING_PROVIDER: fake
-        run: npm run test:e2e
+          ALLOW_LOCAL_FIXTURE_REPOS: "true"
+          RUN_LIVE_E2E: "1"
+        run: |
+          (cd apps/api && uvicorn app.main:app --host 127.0.0.1 --port 8000) &
+          (cd apps/api && arq app.worker.WorkerSettings) &
+          (cd apps/web && npm run start) &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/api/v1/readyz && curl -sf http://127.0.0.1:3000/login >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          cd apps/web && npm run test:e2e
 
   security-scan:
     name: Security & Secret Scans

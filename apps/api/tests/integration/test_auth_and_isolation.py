@@ -250,6 +250,39 @@ async def test_admin_connects_maps_user_and_deletes_project(
         )
         assert len(logs) == 1
 
+    # Deactivate User B and confirm login is rejected, then reactivate and reset password
+    deact_resp = await client.patch(
+        f"/api/v1/admin/users/{user_b.id}",
+        json={"is_active": False},
+        headers={CSRF_HEADER_NAME: csrf_admin},
+    )
+    assert deact_resp.status_code == 200
+    assert deact_resp.json()["is_active"] is False
+
+    blocked_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "userb@example.com", "password": "MemberBPass0rd!"},
+    )
+    assert blocked_login.status_code == 403
+
+    await client.patch(
+        f"/api/v1/admin/users/{user_b.id}",
+        json={"is_active": True},
+        headers={CSRF_HEADER_NAME: csrf_admin},
+    )
+    reset_resp = await client.post(
+        f"/api/v1/admin/users/{user_b.id}/reset-password",
+        json={"new_password": "ResetPassw0rd!"},
+        headers={CSRF_HEADER_NAME: csrf_admin},
+    )
+    assert reset_resp.status_code == 204
+    assert (
+        await client.post(
+            "/api/v1/auth/login",
+            json={"email": "userb@example.com", "password": "ResetPassw0rd!"},
+        )
+    ).status_code == 200
+
 
 async def test_lockout_refresh_rotation_and_logout_all(
     api_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],

@@ -229,8 +229,13 @@ class HttpGitProvider:
 
 def _validate_fixture_repo(fixture_url: str, branch: str | None) -> RepoValidationResult:
     name = fixture_url.removeprefix("fixture://").strip("/")
-    repo_root = Path(__file__).resolve().parents[4] / "fixtures" / name
-    if not repo_root.exists() or not repo_root.is_dir():
+    repo_root: Path | None = None
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "fixtures" / name
+        if candidate.exists() and candidate.is_dir():
+            repo_root = candidate
+            break
+    if repo_root is None:
         raise AppError(
             status_code=404,
             title="Fixture Repository Not Found",

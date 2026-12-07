@@ -53,6 +53,9 @@ export default function AdminPage() {
   const [newRole, setNewRole] = useState<"member" | "viewer" | "admin">("member");
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedUserId, setSelectedUserId] = useState("");
+  const [resetUserId, setResetUserId] = useState<string | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState("");
+  const [adminStatusMsg, setAdminStatusMsg] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const isAdmin = user?.role === "admin";
@@ -110,6 +113,41 @@ export default function AdminPage() {
     },
     onError: (err) => {
       setFormError(err instanceof ApiProblemError ? err.detail : "Failed to create user.");
+    },
+  });
+
+  const toggleUserActiveMutation = useMutation({
+    mutationFn: ({ userId, isActive }: { userId: string; isActive: boolean }) =>
+      apiRequest<UserSummary>(`/admin/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: isActive }),
+      }),
+    onSuccess: async (updated) => {
+      setFormError(null);
+      setAdminStatusMsg(`${updated.email} ${updated.is_active ? "reactivated" : "deactivated"}.`);
+      await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+    onError: (err) => {
+      setAdminStatusMsg(null);
+      setFormError(err instanceof ApiProblemError ? err.detail : "Failed to update user.");
+    },
+  });
+
+  const resetUserPasswordMutation = useMutation({
+    mutationFn: ({ userId, newPassword }: { userId: string; newPassword: string }) =>
+      apiRequest<void>(`/admin/users/${userId}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ new_password: newPassword }),
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      setResetUserId(null);
+      setResetPasswordVal("");
+      setAdminStatusMsg("Password reset and active sessions revoked.");
+    },
+    onError: (err) => {
+      setAdminStatusMsg(null);
+      setFormError(err instanceof ApiProblemError ? err.detail : "Failed to reset password.");
     },
   });
 
@@ -242,6 +280,11 @@ export default function AdminPage() {
                   {formError}
                 </p>
               ) : null}
+              {adminStatusMsg ? (
+                <p role="status" className="text-[13px] text-success">
+                  {adminStatusMsg}
+                </p>
+              ) : null}
 
               {usersQuery.isLoading ? (
                 <LoadingSkeleton rows={3} />
@@ -283,6 +326,78 @@ export default function AdminPage() {
                         <span className="text-[12px] text-text-secondary">
                           {formatRelativeTime(u.last_login_at)}
                         </span>
+                      ),
+                    },
+                    {
+                      key: "actions",
+                      header: "Actions",
+                      render: (u) => (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant={u.is_active ? "danger" : "secondary"}
+                            disabled={u.id === user?.id || toggleUserActiveMutation.isPending}
+                            onClick={() =>
+                              toggleUserActiveMutation.mutate({
+                                userId: u.id,
+                                isActive: !u.is_active,
+                              })
+                            }
+                          >
+                            {u.is_active ? "Deactivate" : "Activate"}
+                          </Button>
+                          {resetUserId === u.id ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                resetUserPasswordMutation.mutate({
+                                  userId: u.id,
+                                  newPassword: resetPasswordVal,
+                                });
+                              }}
+                              className="flex items-center gap-1"
+                            >
+                              <input
+                                type="password"
+                                required
+                                value={resetPasswordVal}
+                                onChange={(e) => setResetPasswordVal(e.target.value)}
+                                placeholder="New password"
+                                aria-label={`New password for ${u.email}`}
+                                className="h-8 w-32 rounded-control border border-border bg-surface px-2 text-[12px]"
+                              />
+                              <Button
+                                type="submit"
+                                size="sm"
+                                variant="primary"
+                                disabled={resetUserPasswordMutation.isPending}
+                              >
+                                Save
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setResetUserId(null);
+                                  setResetPasswordVal("");
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            </form>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setResetUserId(u.id);
+                                setResetPasswordVal("");
+                              }}
+                            >
+                              Reset password
+                            </Button>
+                          )}
+                        </div>
                       ),
                     },
                   ]}

@@ -1,0 +1,321 @@
+"""Bounded tool-using Functional Q&A agent with citation verification and Mermaid flows."""
+
+import re
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.answers.verifier import CandidateCitation, verify_citations
+from app.core.config import Settings
+from app.db.models import AnswerCitation, Message, Project
+from app.llm.base import (
+    EmbeddingProvider,
+    LLMProvider,
+    check_llm_budgets,
+    complete_structured_with_repair,
+    record_llm_usage,
+)
+from app.llm.factory import build_embedding_provider, build_llm_provider
+from app.prompts.v1 import PROMPT_VERSION, QA_SYNTHESIS_SYSTEM, wrap_untrusted_code
+from app.retrieval.search import ReadOnlyProjectToolbox
+
+
+class CitationDraft(BaseModel):
+    file_path: str
+    symbol_name: str | None = None
+    line_start: int = Field(ge=1)
+    line_end: int = Field(ge=1)
+    quoted_snippet: str = Field(min_length=1)
+
+
+class StructuredQADraft(BaseModel):
+    short_answer: str
+    step_by_step_flow: list[str] = Field(default_factory=list)
+    mermaid_diagram: str | None = None
+    rules_and_conditions: list[str] = Field(default_factory=list)
+    citations: list[CitationDraft] = Field(default_factory=list)
+    confidence: Literal["high", "medium", "low"] = "medium"
+    what_dev_should_confirm: list[str] = Field(default_factory=list)
+    is_not_enough_evidence: bool = False
+
+
+class FinalQAAnswer(BaseModel):
+    question_category: str
+    short_answer: str
+    step_by_step_flow: list[str]
+    mermaid_diagram: str | None
+    rules_and_conditions: list[str]
+    citations: list[dict[str, Any]]
+    confidence: str
+    what_dev_should_confirm: list[str]
+    is_not_enough_evidence: bool
+    developer_questions: list[str] = Field(default_factory=list)
+    prompt_version: str = PROMPT_VERSION
+    analyzed_commit_sha: str | None = None
+
+
+def classify_question(question: str) -> str:
+    """Classify functional question into behavior, rule, module, support, or impact."""
+    q = question.lower()
+    if any(
+        k in q
+        for k in ("why can't", "why cannot", "not getting", "client says", "error", "blocked")
+    ):
+        return "client_support"
+    if any(
+        k in q for k in ("who can", "allowed", "condition", "rule", "limit", "validate", "cancel")
+    ):
+        return "business_rule"
+    if any(k in q for k in ("module", "interact", "depend", "order-to-cash", "workflow")):
+        return "module_understanding"
+    if any(k in q for k in ("allow ", "if we change", "enhancement", "affect", "impact")):
+        return "enhancement_impact"
+    return "behavior"
+
+
+def generate_developer_questions(answer: FinalQAAnswer) -> list[str]:
+    """Derive targeted verification questions for developers from low-confidence/gaps."""
+    questions: list[str] = []
+    for item in answer.what_dev_should_confirm:
+        questions.append(item)
+    if answer.is_not_enough_evidence:
+        questions.append(
+            "Where in the system or external services is this behavior implemented, "
+            "and is it gated by a feature flag?"
+        )
+    if answer.confidence in {"low", "medium"} and not questions:
+        questions.append(
+            "Please confirm whether runtime configuration or middleware overrides "
+            "the static code paths cited above."
+        )
+    return questions[:5]
+
+
+async def answer_functional_question(
+    db: AsyncSession,
+    *,
+    project: Project,
+    user_id: UUID,
+    question: str,
+    history_lines: list[str],
+    settings: Settings,
+    llm_provider: LLMProvider | None = None,
+    embedding_provider: EmbeddingProvider | None = None,
+) -> FinalQAAnswer:
+    """Run bounded retrieval + graph expansion + structured synthesis + citation verification."""
+    await check_llm_budgets(
+        db, settings=settings, organization_id=project.organization_id, project_id=project.id
+    )
+
+    llm = llm_provider or build_llm_provider(settings)
+    embedder = embedding_provider or build_embedding_provider(settings)
+    toolbox = ReadOnlyProjectToolbox(db, project.id, embedder)
+
+    category = classify_question(question)
+
+    # Bounded retrieval steps (<= 8 tool calls total)
+    chunks = await toolbox.search_code(question, top_k=8)
+    knowledge = await toolbox.get_knowledge_items()
+    routes = await toolbox.list_routes()
+
+    # Expand graph neighbors for top 2 symbols found
+    graph_context: list[str] = []
+    seen_symbols: set[str] = set()
+    step_count = 3
+    for ch in chunks:
+        if step_count >= 8:
+            break
+        if ch.symbol_name and ch.symbol_name not in seen_symbols:
+            seen_symbols.add(ch.symbol_name)
+            callees = await toolbox.get_callees(ch.symbol_name)
+            step_count += 1
+            for n in callees[:6]:
+                graph_context.append(f"{n.source_node_id} --({n.edge_type})--> {n.target_label}")
+
+    # Filter retrieved chunks by lexical token overlap when evaluating relevance
+    evidence_blocks: list[str] = []
+    for ch in chunks:
+        evidence_blocks.append(
+            wrap_untrusted_code(ch.file_path, ch.content, start_line=ch.line_start)
+        )
+
+    q_tokens = {
+        t
+        for t in re.findall(r"[a-zA-Z0-9_]{3,}", question.lower())
+        if t
+        not in {
+            "what",
+            "when",
+            "where",
+            "which",
+            "does",
+            "this",
+            "that",
+            "with",
+            "from",
+            "the",
+            "and",
+            "can",
+            "why",
+            "how",
+        }
+    }
+    relevant_knowledge = [
+        k
+        for k in knowledge
+        if any(tok in f"{k['title']} {k['summary']} {k['module']}".lower() for tok in q_tokens)
+    ][:12]
+
+    prompt_parts = [
+        f"Project: {project.name} (commit: {project.analyzed_commit_sha or 'unknown'})",
+        f"Question Category: {category}",
+        f"Question: {question}",
+    ]
+    if history_lines:
+        prompt_parts.append("Conversation History:\n" + "\n".join(history_lines[-6:]))
+    if routes:
+        prompt_parts.append(
+            "Known API Routes:\n"
+            + "\n".join(f"- {r['route']} -> {r['handler']}" for r in routes[:15])
+        )
+    if graph_context:
+        prompt_parts.append(
+            "Traced Dependency Paths:\n" + "\n".join(f"- {g}" for g in graph_context[:15])
+        )
+    if relevant_knowledge:
+        prompt_parts.append(
+            "Extracted Knowledge Items:\n"
+            + "\n".join(
+                f"- [{k['item_type']}] {k['title']}: {k['summary']}" for k in relevant_knowledge
+            )
+        )
+    if evidence_blocks:
+        prompt_parts.append("Retrieved Source Evidence:\n" + "\n\n".join(evidence_blocks))
+    else:
+        prompt_parts.append("Retrieved Source Evidence: NONE")
+
+    draft, llm_res = await complete_structured_with_repair(
+        llm,
+        system_prompt=QA_SYNTHESIS_SYSTEM,
+        user_prompt="\n\n".join(prompt_parts),
+        schema=StructuredQADraft,
+        tier="strong",
+        max_tokens=2400,
+    )
+    await record_llm_usage(
+        db,
+        organization_id=project.organization_id,
+        project_id=project.id,
+        user_id=user_id,
+        operation="qa_answer",
+        prompt_version=PROMPT_VERSION,
+        result=llm_res,
+    )
+
+    report = await verify_citations(
+        db,
+        project=project,
+        candidates=[
+            CandidateCitation(
+                file_path=c.file_path,
+                symbol_name=c.symbol_name,
+                line_start=c.line_start,
+                line_end=c.line_end,
+                quoted_snippet=c.quoted_snippet,
+            )
+            for c in draft.citations
+        ],
+        claimed_confidence=draft.confidence,
+        allow_empty_without_rejection=draft.is_not_enough_evidence,
+    )
+
+    is_nee = draft.is_not_enough_evidence or report.force_not_enough_evidence
+    verified_citations = [
+        {
+            "file_path": vc.file_path,
+            "symbol_name": vc.symbol_name,
+            "line_start": vc.line_start,
+            "line_end": vc.line_end,
+            "quoted_snippet": vc.quoted_snippet,
+            "verified": vc.verified,
+            "verification_note": vc.verification_note,
+            "permalink_url": vc.permalink_url,
+        }
+        for vc in report.citations
+        if vc.verified
+    ]
+
+    short_answer = draft.short_answer
+    if is_nee and not draft.is_not_enough_evidence:
+        short_answer = (
+            "There is not enough verified code evidence at the analyzed commit to answer this "
+            "question reliably. All candidate citations failed verification."
+        )
+
+    final = FinalQAAnswer(
+        question_category=category,
+        short_answer=short_answer,
+        step_by_step_flow=[] if is_nee else draft.step_by_step_flow,
+        mermaid_diagram=None if is_nee else draft.mermaid_diagram,
+        rules_and_conditions=[] if is_nee else draft.rules_and_conditions,
+        citations=verified_citations,
+        confidence="low" if is_nee else report.adjusted_confidence,
+        what_dev_should_confirm=draft.what_dev_should_confirm,
+        is_not_enough_evidence=is_nee,
+        analyzed_commit_sha=project.analyzed_commit_sha,
+    )
+    final.developer_questions = generate_developer_questions(final)
+    return final
+
+
+async def persist_qa_turn(
+    db: AsyncSession,
+    *,
+    project: Project,
+    conversation_id: UUID,
+    question: str,
+    answer: FinalQAAnswer,
+) -> tuple[Message, Message]:
+    """Save user question, assistant structured answer, and verified AnswerCitation rows."""
+    user_msg = Message(
+        project_id=project.id,
+        conversation_id=conversation_id,
+        role="user",
+        content=question,
+    )
+    db.add(user_msg)
+    await db.flush()
+
+    assistant_msg = Message(
+        project_id=project.id,
+        conversation_id=conversation_id,
+        role="assistant",
+        content=answer.short_answer,
+        structured_payload_json=answer.model_dump(),
+        confidence=answer.confidence,
+        is_not_enough_evidence=answer.is_not_enough_evidence,
+        prompt_version=answer.prompt_version,
+    )
+    db.add(assistant_msg)
+    await db.flush()
+
+    for cit in answer.citations:
+        db.add(
+            AnswerCitation(
+                project_id=project.id,
+                message_id=assistant_msg.id,
+                file_path=str(cit["file_path"]),
+                symbol_name=str(cit["symbol_name"]) if cit.get("symbol_name") else None,
+                line_start=int(cit["line_start"]),  # type: ignore[arg-type]
+                line_end=int(cit["line_end"]),  # type: ignore[arg-type]
+                quoted_snippet=str(cit["quoted_snippet"]),
+                verified=bool(cit["verified"]),
+                verification_note=str(cit.get("verification_note", "")),
+                permalink_url=str(cit["permalink_url"]) if cit.get("permalink_url") else None,
+            )
+        )
+    await db.commit()
+    await db.refresh(assistant_msg)
+    return user_msg, assistant_msg

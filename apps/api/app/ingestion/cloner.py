@@ -1,0 +1,146 @@
+"""Safe shallow repository cloning with disabled hooks, symlinks off, and cleanup."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlparse, urlunparse
+
+from app.core.config import Settings
+from app.core.exceptions import AppError
+from app.core.ssrf import validate_repo_url
+
+
+@dataclass(frozen=True)
+class ClonedWorkspace:
+    """Isolated temporary directory containing a checked-out commit."""
+
+    root_dir: Path
+    commit_sha: str
+    is_empty: bool
+
+
+def safe_resolve_child(root_dir: Path, relative_path: str) -> Path:
+    """Resolve a path inside root_dir and reject any directory traversal escape."""
+    root_resolved = root_dir.resolve()
+    candidate = (root_resolved / relative_path).resolve()
+    if not candidate.is_relative_to(root_resolved):
+        raise AppError(
+            status_code=400,
+            title="Path Traversal Blocked",
+            detail="Attempted path traversal outside repository workspace.",
+        )
+    return candidate
+
+
+def _inject_token_for_git(repo_url: str, token: str | None) -> str:
+    if not token:
+        return repo_url
+    parsed = urlparse(repo_url)
+    # Use x-access-token / oauth2 generic user so token never touches git config or disk
+    user = "oauth2" if "gitlab" in (parsed.hostname or "").lower() else "x-access-token"
+    netloc = f"{user}:{token}@{parsed.hostname}"
+    if parsed.port:
+        netloc = f"{netloc}:{parsed.port}"
+    return urlunparse((parsed.scheme, netloc, parsed.path, "", "", ""))
+
+
+def _scrub_token_from_text(text: str, token: str | None) -> str:
+    if not token:
+        return text
+    return text.replace(token, "[REDACTED_TOKEN]")
+
+
+@contextmanager
+def clone_repository_safely(
+    *,
+    repo_url: str,
+    branch: str,
+    token: str | None,
+    settings: Settings,
+) -> Iterator[ClonedWorkspace]:
+    """Shallow-clone a repository into an isolated temp directory and always delete it on exit."""
+    validated_url = validate_repo_url(repo_url, settings, resolve_dns=True)
+    tmp_base = Path(tempfile.mkdtemp(prefix="sourcewise_clone_"))
+    repo_dir = tmp_base / "repo"
+
+    try:
+        if validated_url.startswith("fixture://"):
+            fixture_name = validated_url.removeprefix("fixture://").strip("/")
+            src_dir = Path(__file__).resolve().parents[4] / "fixtures" / fixture_name
+            if not src_dir.exists():
+                raise AppError(
+                    status_code=404,
+                    title="Fixture Repository Missing",
+                    detail=f"Fixture '{fixture_name}' was not found.",
+                )
+            shutil.copytree(src_dir, repo_dir, symlinks=False)
+            commit_sha = "fixture0001"
+            is_empty = not any(p.is_file() for p in repo_dir.rglob("*"))
+            yield ClonedWorkspace(root_dir=repo_dir, commit_sha=commit_sha, is_empty=is_empty)
+            return
+
+        clone_url = _inject_token_for_git(validated_url, token)
+        env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_LFS_SKIP_SMUDGE"] = "1"
+
+        null_hooks = "NUL" if os.name == "nt" else "/dev/null"
+        cmd = [
+            "git",
+            "-c",
+            "core.symlinks=false",
+            "-c",
+            f"core.hooksPath={null_hooks}",
+            "clone",
+            "--depth",
+            "1",
+            "--single-branch",
+            "--branch",
+            branch,
+            "--no-recurse-submodules",
+            clone_url,
+            str(repo_dir),
+        ]
+        try:
+            proc = subprocess.run(  # noqa: S603
+                cmd,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=settings.ingestion_clone_timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AppError(
+                status_code=504,
+                title="Repository Clone Timed Out",
+                detail=(
+                    f"Cloning exceeded the {settings.ingestion_clone_timeout_seconds}s timeout."
+                ),
+            ) from exc
+
+        if proc.returncode != 0:
+            err_msg = _scrub_token_from_text(proc.stderr.strip(), token)
+            raise AppError(
+                status_code=400,
+                title="Repository Clone Failed",
+                detail=f"Could not clone branch '{branch}': {err_msg[:300]}",
+            )
+
+        sha_proc = subprocess.run(  # noqa: S603
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        commit_sha = sha_proc.stdout.strip() if sha_proc.returncode == 0 else "unknown"
+        has_files = any(p.is_file() and ".git" not in p.parts for p in repo_dir.rglob("*"))
+        yield ClonedWorkspace(root_dir=repo_dir, commit_sha=commit_sha, is_empty=not has_files)
+    finally:
+        shutil.rmtree(tmp_base, ignore_errors=True)

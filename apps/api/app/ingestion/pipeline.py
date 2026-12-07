@@ -1,0 +1,731 @@
+"""Resumable, idempotent, cancellable 8-stage repository ingestion pipeline."""
+
+import asyncio
+import json
+import random
+import time
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+from redis.asyncio import Redis
+from sqlalchemy import delete, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.analysis.extractors import parse_and_extract_file
+from app.analysis.graph_builder import build_project_graph
+from app.analysis.models import ParsedFileResult
+from app.analysis.ts_parser import detect_language
+from app.core.config import Settings
+from app.core.exceptions import AppError
+from app.core.logging import bind_contextvars, get_logger
+from app.core.security import TokenEncryptor
+from app.core.ssrf import validate_repo_url
+from app.db.models import (
+    Chunk,
+    IngestionRun,
+    IngestionStage,
+    KnowledgeEvidence,
+    KnowledgeItem,
+    Project,
+    RepoCredential,
+    SourceFile,
+    Symbol,
+)
+from app.ingestion.cloner import clone_repository_safely
+from app.ingestion.file_filter import FilterSummary, filter_repository_files
+from app.llm.base import (
+    EmbeddingProvider,
+    LLMProvider,
+    check_llm_budgets,
+    complete_structured_with_repair,
+    record_llm_usage,
+)
+from app.llm.factory import build_embedding_provider, build_llm_provider
+from app.prompts.v1 import (
+    FILE_ENRICHMENT_SYSTEM,
+    PROJECT_BRIEF_SYSTEM,
+    PROMPT_VERSION,
+    wrap_untrusted_code,
+)
+
+logger = get_logger(__name__)
+
+PIPELINE_STAGES: list[tuple[str, int]] = [
+    ("validate_repo", 1),
+    ("shallow_clone", 2),
+    ("filter_files", 3),
+    ("parse_ast", 4),
+    ("build_graph", 5),
+    ("llm_enrichment", 6),
+    ("embed_and_index", 7),
+    ("mark_ready", 8),
+]
+
+
+class ExtractedKnowledgeDTO(BaseModel):
+    item_type: str
+    title: str
+    summary: str
+    confidence: str = "medium"
+    file_path: str
+    line_start: int = Field(ge=1)
+    line_end: int = Field(ge=1)
+    snippet: str = Field(min_length=1)
+
+
+class FileEnrichmentSchema(BaseModel):
+    file_summary: str
+    items: list[ExtractedKnowledgeDTO] = Field(default_factory=list)
+
+
+class ProjectBriefSchema(BaseModel):
+    purpose: str
+    major_capabilities: list[str] = Field(default_factory=list)
+    key_workflows: list[str] = Field(default_factory=list)
+    roles_summary: list[str] = Field(default_factory=list)
+    important_rules_summary: list[str] = Field(default_factory=list)
+    integrations_summary: list[str] = Field(default_factory=list)
+    data_model_overview: list[str] = Field(default_factory=list)
+
+
+class IngestionCancelledError(Exception):
+    """Raised when a user cancels an active ingestion run."""
+
+
+async def _publish_progress(
+    redis_client: Redis | None,
+    run_id: UUID,
+    payload: dict[str, Any],
+) -> None:
+    if redis_client is None:
+        return
+    try:
+        await redis_client.publish(f"ingestion:run:{run_id}", json.dumps(payload))
+    except Exception as exc:
+        logger.warning("redis_progress_publish_failed", error=str(exc))
+
+
+async def ensure_stages_initialized(
+    db: AsyncSession, run: IngestionRun
+) -> dict[str, IngestionStage]:
+    """Create missing stage rows idempotently so runs can resume cleanly."""
+    existing_rows = (
+        (await db.execute(select(IngestionStage).where(IngestionStage.ingestion_run_id == run.id)))
+        .scalars()
+        .all()
+    )
+    by_name = {s.stage_name: s for s in existing_rows}
+    for stage_name, order in PIPELINE_STAGES:
+        if stage_name not in by_name:
+            stage = IngestionStage(
+                ingestion_run_id=run.id,
+                project_id=run.project_id,
+                stage_name=stage_name,
+                stage_order=order,
+                status="pending",
+            )
+            db.add(stage)
+            by_name[stage_name] = stage
+    await db.flush()
+    return by_name
+
+
+async def _check_not_cancelled(db: AsyncSession, run_id: UUID) -> None:
+    row = (
+        await db.execute(select(IngestionRun.cancel_requested).where(IngestionRun.id == run_id))
+    ).scalar_one_or_none()
+    if row:
+        raise IngestionCancelledError("Ingestion was cancelled by user request.")
+
+
+async def run_ingestion_pipeline(
+    db: AsyncSession,
+    *,
+    run_id: UUID,
+    settings: Settings,
+    redis_client: Redis | None = None,
+    llm_provider: LLMProvider | None = None,
+    embedding_provider: EmbeddingProvider | None = None,
+) -> IngestionRun:
+    """Execute the 8-stage ingestion pipeline for run_id."""
+    run = (await db.execute(select(IngestionRun).where(IngestionRun.id == run_id))).scalar_one()
+    project = (await db.execute(select(Project).where(Project.id == run.project_id))).scalar_one()
+    bind_contextvars(project_id=str(project.id), ingestion_run_id=str(run.id))
+
+    stages = await ensure_stages_initialized(db, run)
+    now = datetime.now(UTC)
+    run.status = "running"
+    run.started_at = run.started_at or now
+    run.heartbeat_at = now
+    project.status = "ingesting"
+    await db.commit()
+
+    llm = llm_provider or build_llm_provider(settings)
+    embedder = embedding_provider or build_embedding_provider(settings)
+
+    cred = (
+        await db.execute(select(RepoCredential).where(RepoCredential.project_id == project.id))
+    ).scalar_one_or_none()
+    repo_token: str | None = None
+    if cred is not None:
+        repo_token = TokenEncryptor.from_settings(settings).decrypt(cred.encrypted_token)
+
+    async def execute_stage(stage_name: str, fn: Any) -> Any:
+        stage = stages[stage_name]
+        if stage.status == "completed":
+            return None
+        await _check_not_cancelled(db, run.id)
+
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            stage.status = "running"
+            stage.attempt_count = attempt
+            stage.started_at = datetime.now(UTC)
+            stage.error_message = None
+            run.heartbeat_at = datetime.now(UTC)
+            await db.commit()
+            await _publish_progress(
+                redis_client,
+                run.id,
+                {"type": "stage_started", "stage": stage_name, "attempt": attempt},
+            )
+            t0 = time.monotonic()
+            try:
+                out = await fn()
+                stage.status = "completed"
+                stage.duration_ms = int((time.monotonic() - t0) * 1000)
+                stage.completed_at = datetime.now(UTC)
+                await db.commit()
+                await _publish_progress(
+                    redis_client,
+                    run.id,
+                    {
+                        "type": "stage_completed",
+                        "stage": stage_name,
+                        "duration_ms": stage.duration_ms,
+                    },
+                )
+                return out
+            except IngestionCancelledError:
+                raise
+            except AppError as exc:
+                # Non-retryable validation/SSRF/cap failures fail immediately with clear message
+                stage.status = "failed"
+                stage.error_message = exc.detail
+                stage.completed_at = datetime.now(UTC)
+                await db.commit()
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "ingestion_stage_error",
+                    stage=stage_name,
+                    attempt=attempt,
+                    error=str(exc),
+                )
+                if attempt >= max_attempts:
+                    stage.status = "failed"
+                    stage.error_message = (
+                        f"Stage {stage_name} failed after {attempt} attempts: {exc}"
+                    )
+                    stage.completed_at = datetime.now(UTC)
+                    await db.commit()
+                    raise
+                backoff = (0.5 * (2 ** (attempt - 1))) + random.uniform(0.05, 0.25)  # noqa: S311
+                await asyncio.sleep(backoff)
+
+    # Carry cross-stage workspace artifacts cleanly inside context
+    parsed_pairs: list[tuple[UUID, ParsedFileResult]] = []
+    filter_summary: FilterSummary | None = None
+
+    try:
+        # Stage 1: Validate URL & token
+        async def _stage_validate() -> None:
+            validate_repo_url(project.repo_url, settings, resolve_dns=True)
+            stages["validate_repo"].detail_message = "URL and host validated (SSRF-safe)."
+
+        await execute_stage("validate_repo", _stage_validate)
+
+        # Stage 2 & 3 & 4 inside isolated temp clone lifecycle so clone is always cleaned up
+        with clone_repository_safely(
+            repo_url=project.repo_url,
+            branch=run.branch,
+            token=repo_token,
+            settings=settings,
+        ) as workspace:
+
+            async def _stage_clone() -> None:
+                run.commit_sha = workspace.commit_sha
+                stages[
+                    "shallow_clone"
+                ].detail_message = f"Cloned commit {workspace.commit_sha[:12]}"
+
+            await execute_stage("shallow_clone", _stage_clone)
+
+            if workspace.is_empty:
+                raise AppError(
+                    status_code=400,
+                    title="Empty Repository",
+                    detail="The selected branch contains no files to analyze.",
+                )
+
+            async def _stage_filter() -> None:
+                nonlocal filter_summary
+                filter_summary = filter_repository_files(workspace.root_dir, settings)
+                stages["filter_files"].detail_message = (
+                    f"Accepted {len(filter_summary.files)} files, "
+                    f"skipped {filter_summary.skipped_count}."
+                )
+
+            await execute_stage("filter_files", _stage_filter)
+
+            async def _stage_parse() -> None:
+                assert filter_summary is not None
+                # Cache previous file summaries/embeddings by content_hash before replacing
+                existing_files = (
+                    (
+                        await db.execute(
+                            select(SourceFile).where(SourceFile.project_id == project.id)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                cached_summaries = {f.content_hash: f.summary for f in existing_files if f.summary}
+
+                await db.execute(delete(Chunk).where(Chunk.project_id == project.id))
+                await db.execute(delete(Symbol).where(Symbol.project_id == project.id))
+                await db.execute(delete(SourceFile).where(SourceFile.project_id == project.id))
+                await db.flush()
+
+                for f in filter_summary.files:
+                    lang = detect_language(f.relative_path)
+                    parsed = parse_and_extract_file(
+                        file_path=f.relative_path,
+                        language=lang,
+                        module_name=f.module_name,
+                        content=f.content,
+                    )
+                    src_row = SourceFile(
+                        project_id=project.id,
+                        ingestion_run_id=run.id,
+                        path=f.relative_path,
+                        language=parsed.language,
+                        framework=parsed.framework,
+                        module_name=parsed.module_name,
+                        content_hash=f.content_hash,
+                        line_count=f.line_count,
+                        size_bytes=f.size_bytes,
+                        content=f.content,
+                        summary=cached_summaries.get(f.content_hash),
+                        is_fallback_parsed=parsed.is_fallback_parsed,
+                    )
+                    db.add(src_row)
+                    await db.flush()
+
+                    sym_rows_by_qname: dict[str, Symbol] = {}
+                    for sym in parsed.symbols:
+                        sym_row = Symbol(
+                            project_id=project.id,
+                            source_file_id=src_row.id,
+                            name=sym.name,
+                            qualified_name=sym.qualified_name,
+                            kind=sym.kind,
+                            signature=sym.signature,
+                            docstring=sym.docstring,
+                            line_start=sym.line_start,
+                            line_end=sym.line_end,
+                            metadata_json={
+                                "calls": list(sym.calls),
+                                "decorators": list(sym.decorators),
+                            },
+                        )
+                        db.add(sym_row)
+                        sym_rows_by_qname[sym.qualified_name] = sym_row
+                    await db.flush()
+
+                    for ch in parsed.chunks:
+                        import hashlib
+
+                        ch_hash = hashlib.sha256(ch.content.encode("utf-8")).hexdigest()
+                        sym_id = (
+                            sym_rows_by_qname[ch.symbol_name].id
+                            if ch.symbol_name and ch.symbol_name in sym_rows_by_qname
+                            else None
+                        )
+                        db.add(
+                            Chunk(
+                                project_id=project.id,
+                                source_file_id=src_row.id,
+                                symbol_id=sym_id,
+                                chunk_index=ch.chunk_index,
+                                symbol_name=ch.symbol_name,
+                                file_path=f.relative_path,
+                                content=ch.content,
+                                content_hash=ch_hash,
+                                line_start=ch.line_start,
+                                line_end=ch.line_end,
+                            )
+                        )
+                    parsed_pairs.append((src_row.id, parsed))
+
+                await db.flush()
+                stages["parse_ast"].detail_message = f"Parsed {len(parsed_pairs)} source files."
+
+            await execute_stage("parse_ast", _stage_parse)
+
+        # Stage 5: Build dependency graph
+        async def _stage_graph() -> None:
+            edge_count = await build_project_graph(
+                db, project_id=project.id, parsed_files=parsed_pairs
+            )
+            stages["build_graph"].detail_message = f"Constructed {edge_count} dependency edges."
+
+        await execute_stage("build_graph", _stage_graph)
+
+        # Stage 6: LLM Enrichment (file summaries -> module -> knowledge items -> project brief)
+        async def _stage_enrichment() -> None:
+            await check_llm_budgets(
+                db,
+                settings=settings,
+                organization_id=project.organization_id,
+                project_id=project.id,
+            )
+            await db.execute(
+                delete(KnowledgeEvidence).where(KnowledgeEvidence.project_id == project.id)
+            )
+            await db.execute(delete(KnowledgeItem).where(KnowledgeItem.project_id == project.id))
+            await db.flush()
+
+            src_files = (
+                (await db.execute(select(SourceFile).where(SourceFile.project_id == project.id)))
+                .scalars()
+                .all()
+            )
+            src_by_path = {sf.path: sf for sf in src_files}
+            parsed_by_path = {p.file_path: p for _, p in parsed_pairs}
+
+            modules_map: dict[str, list[SourceFile]] = defaultdict(list)
+            for sf in src_files:
+                modules_map[sf.module_name].append(sf)
+
+            # Structural knowledge items directly from AST extractors (entities, routes, guards)
+            for path, parsed in parsed_by_path.items():
+                sf = src_by_path[path]
+                for ent in parsed.entities:
+                    ki = KnowledgeItem(
+                        project_id=project.id,
+                        item_type="Entity",
+                        title=ent.name,
+                        module_name=parsed.module_name,
+                        summary=(
+                            f"Data entity '{ent.name}' with fields: "
+                            f"{', '.join(ent.fields[:10]) or 'none listed'}."
+                        ),
+                        confidence="high" if not parsed.is_fallback_parsed else "low",
+                        is_fallback=parsed.is_fallback_parsed,
+                        metadata_json={
+                            "fields": list(ent.fields),
+                            "relationships": list(ent.relationships),
+                        },
+                    )
+                    db.add(ki)
+                    await db.flush()
+                    db.add(
+                        KnowledgeEvidence(
+                            project_id=project.id,
+                            knowledge_item_id=ki.id,
+                            source_file_id=sf.id,
+                            file_path=path,
+                            symbol_name=ent.name,
+                            line_start=ent.line_start,
+                            line_end=ent.line_end,
+                            snippet=f"class {ent.name}",
+                        )
+                    )
+                for guard in parsed.permission_guards:
+                    ki = KnowledgeItem(
+                        project_id=project.id,
+                        item_type="Role",
+                        title=(
+                            f"{guard.guard_name}: "
+                            f"{', '.join(guard.roles_or_permissions) or guard.target_symbol}"
+                        ),
+                        module_name=parsed.module_name,
+                        summary=f"Enforces access restriction on {guard.target_symbol}.",
+                        confidence="high",
+                        is_fallback=parsed.is_fallback_parsed,
+                        metadata_json={
+                            "roles": list(guard.roles_or_permissions),
+                            "target_symbol": guard.target_symbol,
+                        },
+                    )
+                    db.add(ki)
+                    await db.flush()
+                    db.add(
+                        KnowledgeEvidence(
+                            project_id=project.id,
+                            knowledge_item_id=ki.id,
+                            source_file_id=sf.id,
+                            file_path=path,
+                            symbol_name=guard.target_symbol,
+                            line_start=guard.line_start,
+                            line_end=guard.line_end,
+                            snippet=guard.guard_name,
+                        )
+                    )
+
+            # File-level LLM enrichment (content-hash cache respected)
+            for sf in src_files:
+                await _check_not_cancelled(db, run.id)
+                user_prompt = (
+                    f"Analyze file '{sf.path}' (module: {sf.module_name}, "
+                    f"language: {sf.language}).\n"
+                    f"{wrap_untrusted_code(sf.path, sf.content[:12000])}"
+                )
+                try:
+                    enriched, res = await complete_structured_with_repair(
+                        llm,
+                        system_prompt=FILE_ENRICHMENT_SYSTEM,
+                        user_prompt=user_prompt,
+                        schema=FileEnrichmentSchema,
+                        tier="fast",
+                    )
+                    await record_llm_usage(
+                        db,
+                        organization_id=project.organization_id,
+                        project_id=project.id,
+                        user_id=run.trigger_user_id,
+                        operation="file_enrichment",
+                        prompt_version=PROMPT_VERSION,
+                        result=res,
+                    )
+                    sf.summary = enriched.file_summary
+                    file_lines = sf.content.splitlines()
+                    for item in enriched.items:
+                        # Reject items without valid line-range evidence inside the file
+                        if (
+                            item.file_path != sf.path
+                            or item.line_start < 1
+                            or item.line_end > len(file_lines)
+                            or item.line_end < item.line_start
+                        ):
+                            continue
+                        ki = KnowledgeItem(
+                            project_id=project.id,
+                            item_type=item.item_type,
+                            title=item.title[:250],
+                            module_name=sf.module_name,
+                            summary=item.summary,
+                            confidence="low" if sf.is_fallback_parsed else item.confidence.lower(),
+                            is_fallback=sf.is_fallback_parsed,
+                        )
+                        db.add(ki)
+                        await db.flush()
+                        db.add(
+                            KnowledgeEvidence(
+                                project_id=project.id,
+                                knowledge_item_id=ki.id,
+                                source_file_id=sf.id,
+                                file_path=sf.path,
+                                symbol_name=None,
+                                line_start=item.line_start,
+                                line_end=item.line_end,
+                                snippet=item.snippet[:400],
+                            )
+                        )
+                except Exception as exc:
+                    logger.warning("file_enrichment_item_failed", file_path=sf.path, error=str(exc))
+
+            # Module items
+            for mod_name, mod_files in modules_map.items():
+                first_file = mod_files[0]
+                ki = KnowledgeItem(
+                    project_id=project.id,
+                    item_type="Module",
+                    title=mod_name,
+                    module_name=mod_name,
+                    summary=f"Module '{mod_name}' spans {len(mod_files)} source files.",
+                    confidence="high",
+                    is_fallback=all(f.is_fallback_parsed for f in mod_files),
+                    metadata_json={
+                        "file_count": len(mod_files),
+                        "files": [f.path for f in mod_files[:20]],
+                    },
+                )
+                db.add(ki)
+                await db.flush()
+                db.add(
+                    KnowledgeEvidence(
+                        project_id=project.id,
+                        knowledge_item_id=ki.id,
+                        source_file_id=first_file.id,
+                        file_path=first_file.path,
+                        symbol_name=None,
+                        line_start=1,
+                        line_end=min(20, first_file.line_count),
+                        snippet=first_file.content.splitlines()[0][:200]
+                        if first_file.content
+                        else mod_name,
+                    )
+                )
+
+            # Project Brief Synthesis
+            all_items = (
+                (
+                    await db.execute(
+                        select(KnowledgeItem).where(KnowledgeItem.project_id == project.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            brief_lines = [
+                f"- {it.item_type}: {it.title} ({it.module_name})" for it in all_items[:80]
+            ]
+            brief_prompt = (
+                f"Project: {project.name}\n"
+                f"Analyzed commit: {run.commit_sha}\n"
+                "Extracted knowledge inventory:\n" + "\n".join(brief_lines)
+            )
+            brief_schema, brief_res = await complete_structured_with_repair(
+                llm,
+                system_prompt=PROJECT_BRIEF_SYSTEM,
+                user_prompt=brief_prompt,
+                schema=ProjectBriefSchema,
+                tier="strong",
+            )
+            await record_llm_usage(
+                db,
+                organization_id=project.organization_id,
+                project_id=project.id,
+                user_id=run.trigger_user_id,
+                operation="project_brief",
+                prompt_version=PROMPT_VERSION,
+                result=brief_res,
+            )
+
+            langs = sorted({f.language for f in src_files})
+            frameworks = sorted({f.framework for f in src_files if f.framework})
+            project.brief_json = {
+                **brief_schema.model_dump(),
+                "technical_snapshot": {
+                    "languages": langs,
+                    "frameworks": frameworks,
+                    "file_count": len(src_files),
+                    "commit_sha": run.commit_sha,
+                    "has_fallback_files": any(f.is_fallback_parsed for f in src_files),
+                },
+            }
+            stages["llm_enrichment"].detail_message = f"Extracted {len(all_items)} knowledge items."
+
+        await execute_stage("llm_enrichment", _stage_enrichment)
+
+        # Stage 7: Batched embeddings & FTS tsvector indexing
+        async def _stage_embed() -> None:
+            chunks = (
+                (
+                    await db.execute(
+                        select(Chunk)
+                        .where(Chunk.project_id == project.id)
+                        .order_by(Chunk.file_path.asc(), Chunk.chunk_index.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+            batch_size = 32
+            for start in range(0, len(chunks), batch_size):
+                await _check_not_cancelled(db, run.id)
+                batch = chunks[start : start + batch_size]
+                texts = [f"{c.file_path} {c.symbol_name or ''}\n{c.content}" for c in batch]
+                vectors = await embedder.embed_texts(texts)
+                for chunk_row, vec in zip(batch, vectors, strict=True):
+                    chunk_row.embedding = vec
+            await db.flush()
+
+            if db.bind and db.bind.dialect.name == "postgresql":
+                await db.execute(
+                    text(
+                        "UPDATE chunks SET search_tsv = to_tsvector('english', "
+                        "coalesce(file_path, '') || ' ' || coalesce(symbol_name, '') "
+                        "|| ' ' || content) WHERE project_id = :pid"
+                    ),
+                    {"pid": project.id},
+                )
+            stages["embed_and_index"].detail_message = f"Indexed {len(chunks)} AST chunks."
+
+        await execute_stage("embed_and_index", _stage_embed)
+
+        # Stage 8: Mark ready
+        async def _stage_ready() -> None:
+            mod_count = int(
+                (
+                    await db.execute(
+                        select(KnowledgeItem.id).where(
+                            KnowledgeItem.project_id == project.id,
+                            KnowledgeItem.item_type == "Module",
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+                .__len__()
+            )
+            rule_count = int(
+                (
+                    await db.execute(
+                        select(KnowledgeItem.id).where(
+                            KnowledgeItem.project_id == project.id,
+                            KnowledgeItem.item_type.in_(
+                                ["BusinessRule", "Validation", "Permission"]
+                            ),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+                .__len__()
+            )
+            project.analyzed_commit_sha = run.commit_sha
+            project.analyzed_at = datetime.now(UTC)
+            project.status = "ready"
+            project.module_count = mod_count
+            project.rule_count = rule_count
+            run.status = "completed"
+            run.completed_at = datetime.now(UTC)
+            run.stats_json = {"modules": mod_count, "rules": rule_count}
+            stages["mark_ready"].detail_message = "Project is ready for Q&A and analysis."
+
+        await execute_stage("mark_ready", _stage_ready)
+        await _publish_progress(
+            redis_client,
+            run.id,
+            {"type": "run_completed", "status": "completed", "commit_sha": run.commit_sha},
+        )
+        return run
+
+    except IngestionCancelledError as exc:
+        run.status = "cancelled"
+        run.error_message = str(exc)
+        run.completed_at = datetime.now(UTC)
+        project.status = "ready" if project.analyzed_commit_sha else "cancelled"
+        await db.commit()
+        await _publish_progress(
+            redis_client, run.id, {"type": "run_cancelled", "status": "cancelled"}
+        )
+        return run
+    except Exception as exc:
+        err_detail = exc.detail if isinstance(exc, AppError) else str(exc)
+        run.status = "failed"
+        run.error_message = err_detail
+        run.completed_at = datetime.now(UTC)
+        project.status = "failed"
+        await db.commit()
+        await _publish_progress(
+            redis_client, run.id, {"type": "run_failed", "status": "failed", "error": err_detail}
+        )
+        return run

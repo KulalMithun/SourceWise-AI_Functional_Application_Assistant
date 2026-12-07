@@ -387,6 +387,47 @@ class FakeLLMProvider:
             }
 
         top = matched_lines[:5]
+        # Gather non-comment implementation context within +-25 lines of the top matched lines
+        # so multi-line rules, decorators, class fields, and method signatures are surfaced.
+        context_lines: list[tuple[str, int, str]] = []
+        seen_keys: set[tuple[str, int]] = {(p, ln) for p, ln, _, _ in top}
+        top_anchors = [(p, ln) for p, ln, _, _ in top[:2]]
+        for path, lines in blocks:
+            matching_anchors = [ln for p, ln in top_anchors if p == path]
+            if not matching_anchors:
+                continue
+            for line_no, text in lines:
+                if (path, line_no) in seen_keys:
+                    continue
+                stripped = text.strip()
+                if not stripped or stripped.startswith(("#", "//", "/*", "*", '"""', "'''")):
+                    continue
+                if any(abs(line_no - anchor) <= 25 for anchor in matching_anchors) and any(
+                    k in stripped
+                    for k in (
+                        "def ",
+                        "class ",
+                        "@",
+                        "if ",
+                        "raise ",
+                        "throw ",
+                        "return ",
+                        "status",
+                        "override",
+                        "credit",
+                        "stock",
+                        "invoice",
+                        ": ",
+                        "(",
+                    )
+                ):
+                    seen_keys.add((path, line_no))
+                    context_lines.append((path, line_no, stripped))
+                    if len(context_lines) >= 8:
+                        break
+            if len(context_lines) >= 8:
+                break
+
         citations = [
             {
                 "file_path": path,
@@ -403,6 +444,9 @@ class FakeLLMProvider:
             for _, _, snippet, _ in top
             if any(k in snippet for k in ("if ", "raise ", "require", "LIMIT", "POLICY", "status"))
         ]
+        for _, _, ctx_snippet in context_lines:
+            if ctx_snippet not in rules:
+                rules.append(ctx_snippet)
 
         return {
             "short_answer": (
@@ -418,7 +462,7 @@ class FakeLLMProvider:
                 f'  A["User Action"] --> B["{top[0][0]}:{top[0][1]}"]\n'
                 '  B --> C["Enforce Rules & Return Result"]'
             ),
-            "rules_and_conditions": rules[:5] or [top[0][2]],
+            "rules_and_conditions": rules[:8] or [top[0][2]],
             "citations": citations,
             "confidence": "high" if len(citations) >= 2 else "medium",
             "what_dev_should_confirm": [

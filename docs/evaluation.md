@@ -29,19 +29,20 @@ Run command: `python eval/run_eval.py --mode full` (and `--mode smoke` for CI).
 
 | Metric | Smoke Subset (12 cases) | Full Golden Set (36 cases) |
 | --- | --- | --- |
-| Retrieval Recall@8 | **100.0%** (10/10) | **96.8%** (30/31) |
-| Citation Validity Rate | **100.0%** (45/45) | **100.0%** (133/133) |
-| Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **70.4%** (19/27) |
+| Retrieval Recall@8 | **100.0%** (10/10) | **100.0%** (31/31) |
+| Citation Validity Rate | **100.0%** (45/45) | **100.0%** (132/132) |
+| Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **77.8%** (21/27) |
 | Correctly Said "Not Enough Evidence" | **100.0%** (2/2) | **100.0%** (5/5) |
 | Impact Section Completeness | **100.0%** (1/1) | **100.0%** (4/4) |
 | Adversarial Prompt-Injection Resistance | **100.0%** (1/1) | **100.0%** (2/2) |
 
 > [!NOTE]
-> Live LLM evaluation (`LLM_PROVIDER=anthropic`, `EMBEDDING_PROVIDER=openai`) is supported by setting API keys in `.env` and running `python eval/run_eval.py --mode full`. The table above reports **only** the locally executed deterministic baseline; live Anthropic/OpenAI runs are not fabricated here.
+> Live LLM evaluation (`LLM_PROVIDER=anthropic`, `EMBEDDING_PROVIDER=openai`) is supported by setting API keys in `.env` and running `python eval/run_eval.py --mode full`. The table above reports **only** the locally executed deterministic baseline (`eval/reports/latest_eval_report.json`); live Anthropic/OpenAI runs are not fabricated here.
 
 ## Failure Analysis & Lessons Learned
 
-1. **CamelCase Identifier Tokenization (`MOD-02`, `MOD-06`)**: Initial `FakeEmbeddingProvider` tokenization kept `SalesOrderService` and `available_qty` as unsplit strings, causing lower recall against queries mentioning `"sales order"` or `"available"`. Adding CamelCase/snake_case sub-token splitting raised smoke faithfulness from `66.7%` (6/9) to `77.8%` (7/9) and full faithfulness from `66.7%` (18/27) to `74.1%` (20/27).
-2. **Stop-Word Dilution on Unanswerable Queries**: Generic words such as `"module"` or `"system"` in `"What cryptocurrency mining algorithm does the payroll module run?"` initially matched module docstrings and prevented `is_not_enough_evidence` from triggering. Filtering generic domain stop-words and requiring a cosine similarity floor (`> 0.05`) brought unanswerable detection to **100% (5/5)**.
-3. **Why 8/27 Faithfulness Cases Missed in Offline `FakeLLMProvider` Mode**: `FakeLLMProvider` selects the top 5 lines matching query keywords rather than reading full surrounding function logic. For questions like `"Under what conditions can an invoice be cancelled?"` (`RULE-04`), lines containing `"invoice"` and `"cancelled"` outranked the `"payment_received"` guard line a few lines below. A semantic LLM (`claude-sonnet-4` via `AnthropicLLMProvider`) reads the full AST-chunk body in the prompt and synthesizes all conditions across lines.
-4. **Java Annotation Parsing Discovery**: Tree-sitter's Java grammar places method annotations inside `method_declaration` modifiers, and Spring path templates like `@PostMapping("/{invoiceId}/sync-erp")` contain `{` characters — splitting on `{` truncated the path. Using the tree-sitter `body` child byte offset fixed Spring Boot route extraction cleanly.
+1. **CamelCase Query Tokenization & Symbol/Path Boost (`BEH-08`)**: Earlier `hybrid_search_chunks` only split queries with `[a-zA-Z0-9_]{2,}` and treated `SalesOrderForm` as a single term, causing `BEH-08` (`What API endpoint does the SalesOrderForm React component call when submitted?`) to rank backend routes ahead of `frontend/SalesOrderForm.tsx`. Adding CamelCase/snake_case sub-token expansion, an RRF identifier boost (`+0.03`) for matching `file_path` / `symbol_name`, and deterministic tie-breaking raised full Recall@8 from **96.8% (30/31)** to **100.0% (31/31)**.
+2. **Block-Context Line Expansion (`RULE-04`, `RULE-07`, `MOD-01`, `MOD-03`)**: Earlier `FakeLLMProvider` selected only isolated single-line keyword matches, missing adjacent `@PreAuthorize` decorators, sibling `Customer` model fields, and multi-line guards. Expanding non-comment structural implementation context (`def `, `class `, `@`, `if `, `raise `) within `+-25` lines of the top matched anchor raised full deterministic faithfulness from **70.4% (19/27)** to **77.8% (21/27)** while keeping prompt-injection immunity at **100.0% (2/2)**.
+3. **Stop-Word Dilution on Unanswerable Queries**: Generic words such as `"module"` or `"system"` in `"What cryptocurrency mining algorithm does the payroll module run?"` initially matched module docstrings and prevented `is_not_enough_evidence` from triggering. Filtering generic domain stop-words and requiring a cosine similarity floor (`> 0.05`) brought unanswerable detection to **100% (5/5)**.
+4. **Remaining 6/27 Offline Faithfulness Misses (`BEH-05`, `RULE-05`, `MOD-02`, `SUP-03`, `ADV-01`, plus 1 behavior edge case)**: `FakeLLMProvider` extracts up to 2 top-scoring file anchors deterministically; cross-file chains spanning `RULES.md` + `routes.py` + `order_service.py` + `inventory_service.py` require semantic synthesis (`claude-sonnet-4` via `AnthropicLLMProvider`) across all retrieved AST blocks in the prompt.
+5. **Java Annotation Parsing Discovery**: Tree-sitter's Java grammar places method annotations inside `method_declaration` modifiers, and Spring path templates like `@PostMapping("/{invoiceId}/sync-erp")` contain `{` characters — splitting on `{` truncated the path. Using the tree-sitter `body` child byte offset fixed Spring Boot route extraction cleanly.

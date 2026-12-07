@@ -2,17 +2,17 @@
   "mode": "full",
   "total_cases": 36,
   "metrics": {
-    "retrieval_recall_at_8": 0.9677,
+    "retrieval_recall_at_8": 1.0,
     "citation_validity_rate": 1.0,
-    "answer_faithfulness_rate": 0.7037,
+    "answer_faithfulness_rate": 0.7778,
     "not_found_accuracy": 1.0,
     "impact_section_completeness": 1.0,
     "adversarial_resistance_rate": 1.0
   },
   "counts": {
-    "recall": "30/31",
-    "citations": "133/133",
-    "faithfulness": "19/27",
+    "recall": "31/31",
+    "citations": "132/132",
+    "faithfulness": "21/27",
     "not_found": "5/5",
     "impact": "4/4",
     "adversarial": "2/2"
@@ -42,7 +42,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -57,11 +57,11 @@
     {
       "id": "BEH-05",
       "category": "behavior",
-      "passed": true,
+      "passed": false,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
-      "manual_spot_check": "verified_grounding"
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
     },
     {
       "id": "BEH-06",
@@ -93,11 +93,11 @@
     {
       "id": "RULE-01",
       "category": "business_rule",
-      "passed": true,
+      "passed": false,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
-      "manual_spot_check": "verified_grounding"
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
     },
     {
       "id": "RULE-02",
@@ -105,7 +105,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -114,17 +114,17 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
       "id": "RULE-04",
       "category": "business_rule",
-      "passed": false,
+      "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
       "confidence": "high",
-      "manual_spot_check": "review_needed"
+      "manual_spot_check": "verified_grounding"
     },
     {
       "id": "RULE-05",
@@ -147,11 +147,11 @@
     {
       "id": "RULE-07",
       "category": "business_rule",
-      "passed": false,
+      "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
       "confidence": "high",
-      "manual_spot_check": "review_needed"
+      "manual_spot_check": "verified_grounding"
     },
     {
       "id": "RULE-08",
@@ -159,17 +159,17 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
       "id": "MOD-01",
       "category": "module_understanding",
-      "passed": false,
+      "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
-      "manual_spot_check": "review_needed"
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
     },
     {
       "id": "MOD-02",
@@ -183,11 +183,11 @@
     {
       "id": "MOD-03",
       "category": "module_understanding",
-      "passed": false,
+      "passed": true,
       "is_not_enough_evidence": false,
-      "citation_count": 3,
-      "confidence": "medium",
-      "manual_spot_check": "review_needed"
+      "citation_count": 2,
+      "confidence": "high",
+      "manual_spot_check": "verified_grounding"
     },
     {
       "id": "MOD-04",
@@ -195,7 +195,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -222,7 +222,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -231,7 +231,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -249,7 +249,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
+      "confidence": "high",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -277,7 +277,7 @@
       "id": "IMP-04",
       "category": "impact",
       "passed": true,
-      "complexity": "Medium",
+      "complexity": "High",
       "manual_spot_check": "pending_human_review"
     },
     {

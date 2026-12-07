@@ -148,10 +148,13 @@ async def answer_functional_question(
             wrap_untrusted_code(ch.file_path, ch.content, start_line=ch.line_start)
         )
 
+    camel_parts = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|[0-9]+", question)
     q_tokens = {
         t
-        for t in re.findall(r"[a-zA-Z0-9_]{3,}", question.lower())
-        if t
+        for t in [p.lower() for p in camel_parts]
+        + re.findall(r"[a-zA-Z0-9_]{3,}", question.lower())
+        if len(t) >= 3
+        and t
         not in {
             "what",
             "when",

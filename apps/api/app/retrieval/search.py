@@ -29,6 +29,48 @@ class RetrievedChunk:
     rrf_score: float
 
 
+_QUERY_STOPWORDS = frozenset(
+    {
+        "what",
+        "when",
+        "where",
+        "which",
+        "does",
+        "this",
+        "that",
+        "with",
+        "from",
+        "the",
+        "and",
+        "can",
+        "why",
+        "how",
+        "are",
+        "for",
+        "into",
+        "have",
+        "has",
+    }
+)
+
+
+def _tokenize_query(query: str) -> tuple[set[str], set[str]]:
+    """Split query into semantic sub-tokens (CamelCase/snake_case) and raw identifiers."""
+    camel_parts = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|[0-9]+", query)
+    raw_words = re.findall(r"[a-zA-Z0-9_]{2,}", query.lower())
+    subtokens: set[str] = set()
+    for token in [p.lower() for p in camel_parts] + raw_words:
+        if len(token) >= 2 and token not in _QUERY_STOPWORDS:
+            subtokens.add(token)
+        for part in token.split("_"):
+            if len(part) >= 2 and part not in _QUERY_STOPWORDS:
+                subtokens.add(part)
+    identifiers = {
+        w for w in raw_words if len(w) >= 4 and w not in _QUERY_STOPWORDS and not w.isdigit()
+    }
+    return subtokens, identifiers
+
+
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
     if not a or not b or len(a) != len(b):
         return 0.0
@@ -94,25 +136,25 @@ async def hybrid_search_chunks(
             (await db.execute(select(Chunk).where(Chunk.project_id == project_id))).scalars().all()
         )
         chunks_by_id = {c.id: c for c in all_rows}
-        q_terms = {t for t in re.findall(r"[a-zA-Z0-9_]{2,}", query.lower())}
+        q_terms, q_identifiers = _tokenize_query(query)
 
-        vec_scored: list[tuple[UUID, float]] = []
-        fts_scored: list[tuple[UUID, float]] = []
+        vec_scored: list[tuple[UUID, float, str, int]] = []
+        fts_scored: list[tuple[UUID, float, str, int]] = []
         for c in all_rows:
             if isinstance(c.embedding, list):
                 sim = _cosine_similarity(query_vec, [float(x) for x in c.embedding])
                 if sim > 0.05:
-                    vec_scored.append((c.id, sim))
+                    vec_scored.append((c.id, sim, c.file_path, c.line_start))
             haystack = f"{c.file_path} {c.symbol_name or ''} {c.content}".lower()
             hits = sum(1 for term in q_terms if term in haystack)
             if hits > 0:
-                fts_scored.append((c.id, float(hits)))
-        vec_scored.sort(key=lambda x: x[1], reverse=True)
-        fts_scored.sort(key=lambda x: x[1], reverse=True)
-        vector_ranked = vec_scored[: top_k * 3]
-        fts_ranked = fts_scored[: top_k * 3]
+                fts_scored.append((c.id, float(hits), c.file_path, c.line_start))
+        vec_scored.sort(key=lambda x: (-x[1], x[2], x[3]))
+        fts_scored.sort(key=lambda x: (-x[1], x[2], x[3]))
+        vector_ranked = [(x[0], x[1]) for x in vec_scored[: top_k * 3]]
+        fts_ranked = [(x[0], x[1]) for x in fts_scored[: top_k * 3]]
 
-    # Reciprocal Rank Fusion (k = 60)
+    # Reciprocal Rank Fusion (k = 60) + identifier path/symbol boost
     k_rrf = 60.0
     fused_scores: dict[UUID, float] = {}
     for rank, (cid, _) in enumerate(vector_ranked, start=1):
@@ -120,7 +162,21 @@ async def hybrid_search_chunks(
     for rank, (cid, _) in enumerate(fts_ranked, start=1):
         fused_scores[cid] = fused_scores.get(cid, 0.0) + (1.0 / (k_rrf + rank))
 
-    sorted_ids = sorted(fused_scores.items(), key=lambda item: item[1], reverse=True)[:top_k]
+    _, q_identifiers = _tokenize_query(query)
+    if q_identifiers:
+        for cid, row_chunk in chunks_by_id.items():
+            path_sym = f"{row_chunk.file_path} {row_chunk.symbol_name or ''}".lower()
+            if any(ident in path_sym for ident in q_identifiers):
+                fused_scores[cid] = fused_scores.get(cid, 0.0) + 0.03
+
+    sorted_ids = sorted(
+        fused_scores.items(),
+        key=lambda item: (
+            -item[1],
+            chunks_by_id[item[0]].file_path if item[0] in chunks_by_id else "",
+            chunks_by_id[item[0]].line_start if item[0] in chunks_by_id else 0,
+        ),
+    )[:top_k]
     results: list[RetrievedChunk] = []
     for cid, score in sorted_ids:
         chunk = chunks_by_id.get(cid)

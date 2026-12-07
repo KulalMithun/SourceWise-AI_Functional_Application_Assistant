@@ -1,0 +1,58 @@
+"""Unit tests for DOCX and PDF exporters and structured document edge cases."""
+
+from pathlib import Path
+
+from app.docs_gen.docx_renderer import render_docx
+from app.docs_gen.model import DocEvidenceItem, DocSection, DocTable, StructuredDocument
+from app.docs_gen.pdf_renderer import WeasyPrintPdfRenderer
+from docx import Document as DocxDocument
+
+
+def test_render_docx_and_pdf_handle_empty_subtitle_and_tables(tmp_path: Path) -> None:
+    """Verify DOCX and PDF render cleanly even when subtitle is empty and tables are populated."""
+    doc_model = StructuredDocument(
+        title="Order Approval Guide",
+        subtitle="",
+        project_name="ERP Sample",
+        template="functional_help_guide",
+        commit_sha="abc12345",
+        sections=[
+            DocSection(
+                heading="Overview",
+                paragraphs=["Purchase orders require finance sign-off above threshold."],
+                bullets=["Manager approves first tier", "Finance approves second tier"],
+                tables=[
+                    DocTable(
+                        headers=["Role", "Scope"],
+                        rows=[["Manager", "Department PO"], ["Finance", "High-value PO"]],
+                    )
+                ],
+                diagram_mermaid="flowchart LR\n  Draft --> Approved",
+            )
+        ],
+        evidence_appendix=[
+            DocEvidenceItem(
+                item_title="Approval Threshold",
+                file_path="app/services/po.py",
+                line_range="10-25",
+                snippet="def approve_po(): pass",
+            )
+        ],
+    )
+
+    docx_path = tmp_path / "out.docx"
+    pdf_path = tmp_path / "out.pdf"
+    render_docx(doc_model, docx_path)
+    WeasyPrintPdfRenderer().render(doc_model, pdf_path)
+
+    assert docx_path.exists()
+    parsed = DocxDocument(str(docx_path))
+    full_text = "\n".join(p.text for p in parsed.paragraphs)
+    assert "Order Approval Guide" in full_text
+    assert "Table of Contents" in full_text
+    assert "Evidence Appendix" in full_text
+    assert len(parsed.tables) == 2  # section table + evidence appendix table
+
+    pdf_bytes = pdf_path.read_bytes()
+    assert pdf_bytes.startswith(b"%PDF")
+    assert b"%%EOF" in pdf_bytes[-128:]

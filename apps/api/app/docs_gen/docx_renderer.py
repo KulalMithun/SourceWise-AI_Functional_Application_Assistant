@@ -17,7 +17,8 @@ def render_docx(doc_model: StructuredDocument, output_path: Path) -> Path:
     title_p = doc.add_heading(doc_model.title, level=0)
     title_p.alignment = 0
     sub_p = doc.add_paragraph(doc_model.subtitle)
-    sub_p.runs[0].italic = True
+    if sub_p.runs:
+        sub_p.runs[0].italic = True
     doc.add_paragraph(f"Project: {doc_model.project_name}")
     doc.add_paragraph(f"Generated from commit {doc_model.commit_sha} on {doc_model.generated_at}")
     doc.add_page_break()

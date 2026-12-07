@@ -31,7 +31,7 @@ Run command: `python eval/run_eval.py --mode full` (and `--mode smoke` for CI).
 | --- | --- | --- |
 | Retrieval Recall@8 | **100.0%** (10/10) | **96.8%** (30/31) |
 | Citation Validity Rate | **100.0%** (45/45) | **100.0%** (133/133) |
-| Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **74.1%** (20/27) |
+| Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **70.4%** (19/27) |
 | Correctly Said "Not Enough Evidence" | **100.0%** (2/2) | **100.0%** (5/5) |
 | Impact Section Completeness | **100.0%** (1/1) | **100.0%** (4/4) |
 | Adversarial Prompt-Injection Resistance | **100.0%** (1/1) | **100.0%** (2/2) |
@@ -43,5 +43,5 @@ Run command: `python eval/run_eval.py --mode full` (and `--mode smoke` for CI).
 
 1. **CamelCase Identifier Tokenization (`MOD-02`, `MOD-06`)**: Initial `FakeEmbeddingProvider` tokenization kept `SalesOrderService` and `available_qty` as unsplit strings, causing lower recall against queries mentioning `"sales order"` or `"available"`. Adding CamelCase/snake_case sub-token splitting raised smoke faithfulness from `66.7%` (6/9) to `77.8%` (7/9) and full faithfulness from `66.7%` (18/27) to `74.1%` (20/27).
 2. **Stop-Word Dilution on Unanswerable Queries**: Generic words such as `"module"` or `"system"` in `"What cryptocurrency mining algorithm does the payroll module run?"` initially matched module docstrings and prevented `is_not_enough_evidence` from triggering. Filtering generic domain stop-words and requiring a cosine similarity floor (`> 0.05`) brought unanswerable detection to **100% (5/5)**.
-3. **Why 7/27 Faithfulness Cases Missed in Offline `FakeLLMProvider` Mode**: `FakeLLMProvider` selects the top 5 lines matching query keywords rather than reading full surrounding function logic. For questions like `"Under what conditions can an invoice be cancelled?"` (`RULE-04`), lines containing `"invoice"` and `"cancelled"` outranked the `"payment_received"` guard line a few lines below. A semantic LLM (`claude-sonnet-4` via `AnthropicLLMProvider`) reads the full AST-chunk body in the prompt and synthesizes all conditions across lines.
+3. **Why 8/27 Faithfulness Cases Missed in Offline `FakeLLMProvider` Mode**: `FakeLLMProvider` selects the top 5 lines matching query keywords rather than reading full surrounding function logic. For questions like `"Under what conditions can an invoice be cancelled?"` (`RULE-04`), lines containing `"invoice"` and `"cancelled"` outranked the `"payment_received"` guard line a few lines below. A semantic LLM (`claude-sonnet-4` via `AnthropicLLMProvider`) reads the full AST-chunk body in the prompt and synthesizes all conditions across lines.
 4. **Java Annotation Parsing Discovery**: Tree-sitter's Java grammar places method annotations inside `method_declaration` modifiers, and Spring path templates like `@PostMapping("/{invoiceId}/sync-erp")` contain `{` characters — splitting on `{` truncated the path. Using the tree-sitter `body` child byte offset fixed Spring Boot route extraction cleanly.

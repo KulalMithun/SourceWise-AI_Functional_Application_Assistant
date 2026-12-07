@@ -87,7 +87,7 @@ Measured on the 36-question golden ERP benchmark ([eval/golden_erp_set.json](eva
 | --- | --- | --- |
 | Retrieval Recall@8 | 100.0% (10/10) | 96.8% (30/31) |
 | Citation Validity Rate | 100.0% (45/45) | 100.0% (133/133) |
-| Answer Faithfulness (offline deterministic baseline) | 77.8% (7/9) | 74.1% (20/27) |
+| Answer Faithfulness (offline deterministic baseline) | 77.8% (7/9) | 70.4% (19/27) |
 | Correctly Said "Not Enough Evidence" | 100.0% (2/2) | 100.0% (5/5) |
 | Impact Section Completeness | 100.0% (1/1) | 100.0% (4/4) |
 | Adversarial Prompt-Injection Resistance | 100.0% (1/1) | 100.0% (2/2) |

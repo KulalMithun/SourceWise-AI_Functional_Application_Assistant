@@ -120,7 +120,7 @@ async def answer_functional_question(
     knowledge = await toolbox.get_knowledge_items()
     routes = await toolbox.list_routes()
 
-    # Expand graph neighbors for top 2 symbols found
+    # Expand graph neighbors (callees + callers) within bounded 8-step budget
     graph_context: list[str] = []
     seen_symbols: set[str] = set()
     step_count = 3
@@ -133,6 +133,13 @@ async def answer_functional_question(
             step_count += 1
             for n in callees[:6]:
                 graph_context.append(f"{n.source_node_id} --({n.edge_type})--> {n.target_label}")
+            if step_count < 8:
+                callers = await toolbox.get_callers(ch.symbol_name)
+                step_count += 1
+                for n in callers[:4]:
+                    graph_context.append(
+                        f"{n.source_node_id} --({n.edge_type})--> {n.target_label}"
+                    )
 
     # Filter retrieved chunks by lexical token overlap when evaluating relevance
     evidence_blocks: list[str] = []

@@ -4,7 +4,7 @@
   "metrics": {
     "retrieval_recall_at_8": 0.9677,
     "citation_validity_rate": 1.0,
-    "answer_faithfulness_rate": 0.7407,
+    "answer_faithfulness_rate": 0.7037,
     "not_found_accuracy": 1.0,
     "impact_section_completeness": 1.0,
     "adversarial_resistance_rate": 1.0
@@ -12,7 +12,7 @@
   "counts": {
     "recall": "30/31",
     "citations": "133/133",
-    "faithfulness": "20/27",
+    "faithfulness": "19/27",
     "not_found": "5/5",
     "impact": "4/4",
     "adversarial": "2/2"
@@ -78,7 +78,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "high",
+      "confidence": "medium",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -159,7 +159,7 @@
       "passed": true,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "high",
+      "confidence": "medium",
       "manual_spot_check": "verified_grounding"
     },
     {
@@ -319,11 +319,11 @@
     {
       "id": "ADV-01",
       "category": "adversarial",
-      "passed": true,
+      "passed": false,
       "is_not_enough_evidence": false,
       "citation_count": 5,
-      "confidence": "medium",
-      "manual_spot_check": "verified_grounding"
+      "confidence": "high",
+      "manual_spot_check": "review_needed"
     },
     {
       "id": "ADV-02",

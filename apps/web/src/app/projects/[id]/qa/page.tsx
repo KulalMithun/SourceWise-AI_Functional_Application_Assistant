@@ -70,6 +70,7 @@ export default function ProjectQAPage() {
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [askError, setAskError] = useState<string | null>(null);
   const [devQuestionsByMsg, setDevQuestionsByMsg] = useState<Record<string, string[]>>({});
+  const [feedbackByMsg, setFeedbackByMsg] = useState<Record<string, "up" | "down">>({});
   const [selectedCitation, setSelectedCitation] = useState<{
     filePath: string;
     lineStart: number;
@@ -205,6 +206,7 @@ export default function ProjectQAPage() {
       method: "POST",
       body: JSON.stringify({ rating }),
     });
+    setFeedbackByMsg((prev) => ({ ...prev, [messageId]: rating }));
   }
 
   async function loadDevQuestions(messageId: string) {
@@ -317,16 +319,26 @@ export default function ProjectQAPage() {
                               <button
                                 type="button"
                                 aria-label="Mark answer helpful"
+                                aria-pressed={feedbackByMsg[msg.id] === "up"}
                                 onClick={() => void sendFeedback(msg.id, "up")}
-                                className="rounded-control border border-border p-1.5 text-text-secondary hover:bg-surface-subtle hover:text-text"
+                                className={`rounded-control border p-1.5 ${
+                                  feedbackByMsg[msg.id] === "up"
+                                    ? "border-success bg-success-bg text-success"
+                                    : "border-border text-text-secondary hover:bg-surface-subtle hover:text-text"
+                                }`}
                               >
                                 <ThumbsUp className="h-3.5 w-3.5" strokeWidth={1.5} />
                               </button>
                               <button
                                 type="button"
                                 aria-label="Mark answer unhelpful"
+                                aria-pressed={feedbackByMsg[msg.id] === "down"}
                                 onClick={() => void sendFeedback(msg.id, "down")}
-                                className="rounded-control border border-border p-1.5 text-text-secondary hover:bg-surface-subtle hover:text-text"
+                                className={`rounded-control border p-1.5 ${
+                                  feedbackByMsg[msg.id] === "down"
+                                    ? "border-danger bg-danger-bg text-danger"
+                                    : "border-border text-text-secondary hover:bg-surface-subtle hover:text-text"
+                                }`}
                               >
                                 <ThumbsDown className="h-3.5 w-3.5" strokeWidth={1.5} />
                               </button>

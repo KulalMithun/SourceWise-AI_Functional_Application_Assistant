@@ -123,7 +123,7 @@ async def get_current_user(
         User.deleted_at.is_(None),
     )
     user = (await db.execute(user_stmt)).scalar_one_or_none()
-    if user is None:
+    if user is None or settings.is_demo_account_blocked(user.email):
         raise AppError(
             status_code=401,
             title="Account Unavailable",

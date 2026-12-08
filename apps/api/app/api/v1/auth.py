@@ -127,8 +127,8 @@ def _clear_auth_cookies(response: Response, settings: Settings) -> None:
 async def get_public_auth_config(
     settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> AuthPublicConfigResponse:
-    """Return non-secret login options, including demo credentials only when DEMO_MODE is true."""
-    if not settings.demo_mode:
+    """Return non-secret login options, including demo credentials only when allowed."""
+    if not (settings.demo_mode and settings.allow_demo_accounts):
         return AuthPublicConfigResponse(demo_mode=False)
     return AuthPublicConfigResponse(
         demo_mode=True,
@@ -155,7 +155,7 @@ async def login(
     user = (await db.execute(stmt)).scalar_one_or_none()
 
     now = datetime.now(UTC)
-    if user is None:
+    if user is None or settings.is_demo_account_blocked(normalized_email):
         # Constant-ish work to reduce user-enumeration timing signal
         verify_password(
             payload.password,
@@ -319,7 +319,7 @@ async def refresh_session(
             )
         )
     ).scalar_one_or_none()
-    if user is None:
+    if user is None or settings.is_demo_account_blocked(user.email):
         raise AppError(status_code=401, title="Account Unavailable", detail="User is inactive.")
 
     # Rotate refresh token

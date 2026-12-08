@@ -13,6 +13,8 @@ from app.db.session import dispose_db_engine, init_db_engine
 async def seed_database() -> None:
     """Create initial org, demo users (Admin, User A, User B, Viewer), and projects."""
     settings = get_settings()
+    if not settings.allow_demo_accounts:
+        return
     factory = init_db_engine(settings)
 
     async with factory() as db:

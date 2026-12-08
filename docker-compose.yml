@@ -43,6 +43,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://sourcewise:sourcewise_dev_password@postgres:5432/sourcewise
       REDIS_URL: redis://redis:6379/0
       ALLOW_LOCAL_FIXTURE_REPOS: "true"
+      ALLOW_DEMO_ACCOUNTS: ${ALLOW_DEMO_ACCOUNTS:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,6 +61,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       ARTIFACT_STORAGE_DIR: /app/storage/artifacts
       ALLOW_LOCAL_FIXTURE_REPOS: "true"
+      ALLOW_DEMO_ACCOUNTS: ${ALLOW_DEMO_ACCOUNTS:-false}
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
@@ -94,6 +96,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       ARTIFACT_STORAGE_DIR: /app/storage/artifacts
       ALLOW_LOCAL_FIXTURE_REPOS: "true"
+      ALLOW_DEMO_ACCOUNTS: ${ALLOW_DEMO_ACCOUNTS:-false}
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}

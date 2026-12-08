@@ -22,6 +22,7 @@ def test_settings() -> Settings:
         llm_provider="fake",
         embedding_provider="fake",
         allow_local_fixture_repos=True,
+        allow_demo_accounts=True,
         cookie_secure=False,
     )
 

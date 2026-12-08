@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     langfuse_host: str = ""
 
     demo_mode: bool = False
+    allow_demo_accounts: bool = False
     demo_readonly_email: str = "demo.pm@sourcewise.dev"
 
     email_provider: Literal["console", "smtp", "disabled"] = "console"
@@ -96,6 +97,22 @@ class Settings(BaseSettings):
     @property
     def previous_encryption_keys_list(self) -> list[str]:
         return [k.strip() for k in self.token_encryption_previous_keys.split(",") if k.strip()]
+
+    @property
+    def seeded_demo_emails(self) -> set[str]:
+        """Emails of the 4 built-in starter/demo accounts gated by ALLOW_DEMO_ACCOUNTS."""
+        return {
+            "admin@sourcewise.dev",
+            "usera@sourcewise.dev",
+            "userb@sourcewise.dev",
+            self.demo_readonly_email.strip().lower(),
+        }
+
+    def is_demo_account_blocked(self, email: str) -> bool:
+        """Return True when a seeded starter/demo account is disabled by ALLOW_DEMO_ACCOUNTS."""
+        if self.allow_demo_accounts:
+            return False
+        return email.strip().lower() in self.seeded_demo_emails
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":

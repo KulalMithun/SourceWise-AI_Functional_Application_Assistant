@@ -3,8 +3,10 @@
 from collections.abc import AsyncGenerator
 
 import pytest
+from app.api.deps import get_rate_limiter
 from app.core.config import Settings
 from app.core.csrf import CSRF_HEADER_NAME
+from app.core.rate_limit import RateLimiter
 from app.core.security import hash_password
 from app.db import models  # noqa: F401
 from app.db.base import Base
@@ -346,3 +348,76 @@ async def test_public_auth_config_respects_demo_mode(test_settings: Settings) ->
         assert body["demo_mode"] is True
         assert body["demo_email"] == test_settings.demo_readonly_email
         assert body["demo_password"] == "DemoReadOnly1!"
+
+
+async def test_demo_accounts_blocked_when_allow_demo_accounts_false(
+    test_settings: Settings,
+) -> None:
+    db_url = "sqlite+aiosqlite:///:memory:"
+    engine = create_async_engine(db_url, echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+    async with factory() as seed_db:
+        org = Organization(name="Prod Org", slug="prod-org")
+        seed_db.add(org)
+        await seed_db.flush()
+        for email, role, pw in (
+            ("admin@sourcewise.dev", "admin", "AdminPassw0rd!"),
+            ("usera@sourcewise.dev", "member", "MemberAPass0rd!"),
+            ("userb@sourcewise.dev", "member", "MemberBPass0rd!"),
+            ("demo.pm@sourcewise.dev", "viewer", "DemoReadOnly1!"),
+            ("real.admin@company.com", "admin", "RealProdPass123!"),
+        ):
+            seed_db.add(
+                User(
+                    organization_id=org.id,
+                    email=email,
+                    full_name=email.split("@")[0],
+                    password_hash=hash_password(pw),
+                    role=role,
+                )
+            )
+        await seed_db.commit()
+
+    locked_settings = test_settings.model_copy(
+        update={"allow_demo_accounts": False, "demo_mode": True}
+    )
+    app = create_app(locked_settings)
+
+    async def override_db() -> AsyncGenerator[AsyncSession, None]:
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db_session] = override_db
+    isolated_limiter = RateLimiter(None)
+    app.dependency_overrides[get_rate_limiter] = lambda: isolated_limiter
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # /auth/config suppresses demo credentials when allow_demo_accounts=False
+        cfg_resp = await client.get("/api/v1/auth/config")
+        assert cfg_resp.status_code == 200
+        assert cfg_resp.json()["demo_mode"] is False
+
+        # All 4 built-in starter/demo accounts are rejected even though present in DB
+        for email, pw in (
+            ("admin@sourcewise.dev", "AdminPassw0rd!"),
+            ("usera@sourcewise.dev", "MemberAPass0rd!"),
+            ("userb@sourcewise.dev", "MemberBPass0rd!"),
+            ("demo.pm@sourcewise.dev", "DemoReadOnly1!"),
+        ):
+            r = await client.post("/api/v1/auth/login", json={"email": email, "password": pw})
+            assert r.status_code == 401
+
+        # Custom operator/user accounts continue to log in and use /auth/me normally
+        ok = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "real.admin@company.com", "password": "RealProdPass123!"},
+        )
+        assert ok.status_code == 200
+        me = await client.get("/api/v1/auth/me")
+        assert me.status_code == 200
+        assert me.json()["email"] == "real.admin@company.com"
+
+    await engine.dispose()

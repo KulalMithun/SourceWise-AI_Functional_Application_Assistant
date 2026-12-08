@@ -7,6 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BookOpen,
+  Check,
+  ChevronDown,
   FileText,
   FolderKanban,
   GitBranch,
@@ -38,8 +40,10 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const switcherRef = useRef<HTMLDivElement | null>(null);
 
   const { data: projectsData } = useQuery({
     queryKey: ["projects-nav"],
@@ -49,7 +53,26 @@ export function AppShell({
 
   useEffect(() => {
     setMobileOpen(false);
+    setSwitcherOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSwitcherOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [switcherOpen]);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -342,26 +365,76 @@ export function AppShell({
 
             {projects.length > 0 ? (
               <div className="flex min-w-0 items-center gap-2">
-                <label className="flex items-center gap-2 text-[13px]">
-                  <span className="sr-only">Switch project</span>
-                  <select
-                    aria-label="Switch project"
-                    value={projectId || ""}
-                    onChange={(e) => {
-                      if (e.target.value) router.push(`/projects/${e.target.value}`);
-                    }}
-                    className="min-h-[44px] sm:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] max-w-[165px] sm:max-w-[230px] rounded-control border border-border bg-surface px-2.5 text-[16px] sm:text-[13px] text-text"
+                <div ref={switcherRef} className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={switcherOpen}
+                    onClick={() => setSwitcherOpen((o) => !o)}
+                    className="inline-flex min-h-[44px] sm:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] w-[195px] sm:w-[240px] items-center justify-between gap-2 rounded-control border border-border bg-surface px-3 text-[14px] sm:text-[13px] font-medium text-text shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:border-border-strong hover:bg-surface-subtle/60"
                   >
-                    <option value="" disabled>
-                      Select a project...
-                    </option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <span className="truncate">
+                      <span className="sr-only">Switch project: </span>
+                      {activeProject ? activeProject.name : "Select a project..."}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 shrink-0 text-text-muted transition-transform duration-[var(--motion-fast)]",
+                        switcherOpen ? "rotate-180" : ""
+                      )}
+                      strokeWidth={1.75}
+                    />
+                  </button>
+
+                  {switcherOpen ? (
+                    <div
+                      role="listbox"
+                      aria-label="Available projects"
+                      className="sw-accordion-body absolute left-0 top-full z-50 mt-1.5 w-[240px] sm:w-[280px] rounded-panel border border-border bg-surface p-1.5 shadow-elev-2"
+                    >
+                      {projects.map((p) => {
+                        const isSelected = p.id === projectId;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => {
+                              setSwitcherOpen(false);
+                              router.push(`/projects/${p.id}`);
+                            }}
+                            className={cn(
+                              "flex min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] transition-colors duration-[var(--motion-fast)]",
+                              isSelected
+                                ? "bg-accent-wash font-medium text-accent"
+                                : "text-text hover:bg-surface-subtle"
+                            )}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={cn(
+                                  "h-2 w-2 shrink-0 rounded-full",
+                                  p.status === "ready"
+                                    ? "bg-success"
+                                    : p.status === "failed"
+                                      ? "bg-danger"
+                                      : "bg-info"
+                                )}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{p.name}</span>
+                            </span>
+                            {isSelected ? (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+
                 {activeProject ? (
                   <span className="hidden items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-2.5 py-0.5 text-[12px] text-text-secondary md:inline-flex">
                     <span

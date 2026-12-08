@@ -28,6 +28,9 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
   }) => {
     await page.goto("/design-system");
     await expect(page.getByRole("heading", { name: "SourceWise Design System" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Back to/ })).toBeVisible();
+    await page.getByRole("button", { name: "Simulate Save" }).click();
+    await expect(page.getByText("Save simulation finished.")).toBeVisible({ timeout: 5000 });
     await expectNoHorizontalScroll(page);
     await expectZeroAxeViolations(page);
 
@@ -191,6 +194,28 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
       await expect(page.getByRole("link", { name: "PDF" }).first()).toBeVisible();
       await expectNoHorizontalScroll(page);
       await expectZeroAxeViolations(page);
+
+      // Verify Settings shows profile details and stats
+      await page.getByRole("link", { name: "Settings" }).click();
+      await expect(page.getByRole("heading", { name: "Profile, Stats & Security" })).toBeVisible();
+      await expect(page.getByText("Ready Briefs")).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await expectZeroAxeViolations(page);
+
+      // Verify curved project switcher popup & delete E2E ERP completely
+      const switcherBtn = page.getByRole("button", { name: /Switch project/ });
+      await switcherBtn.click();
+      await expect(page.getByRole("listbox", { name: "Available projects" })).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      await page.getByRole("link", { name: "Projects" }).click();
+      const deleteButtons = page.getByRole("button", { name: "Delete E2E ERP" });
+      await expect(deleteButtons.first()).toBeVisible({ timeout: 10000 });
+      const beforeCount = await deleteButtons.count();
+      expect(beforeCount).toBeGreaterThanOrEqual(1);
+      await deleteButtons.first().click();
+      await page.getByRole("button", { name: "Confirm" }).click();
+      await expect(deleteButtons).toHaveCount(beforeCount - 1);
     }
 
     if (testInfo.project.name === "desktop-chrome") {

@@ -22,6 +22,8 @@ DEFAULT_PORTS: dict[str, int] = {
     "REDIS_PORT": 6379,
     "API_PORT": 8000,
     "WEB_PORT": 3000,
+    "MAILPIT_SMTP_PORT": 1025,
+    "MAILPIT_UI_PORT": 8025,
 }
 
 

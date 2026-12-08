@@ -63,6 +63,7 @@ def build_version_rows(root: pathlib.Path = ROOT_DIR) -> list[tuple[str, str, st
     web_base = _extract_from_image(web_dockerfile, r"(?m)^FROM\s+(\S+)")
     pg_image = _extract_from_image(compose_file, r"image:\s*(pgvector/pgvector:\S+)")
     redis_image = _extract_from_image(compose_file, r"image:\s*(redis:\S+)")
+    mailpit_image = _extract_from_image(compose_file, r"image:\s*(axllent/mailpit:\S+)")
 
     return [
         (
@@ -97,6 +98,7 @@ def build_version_rows(root: pathlib.Path = ROOT_DIR) -> list[tuple[str, str, st
         ("PostgreSQL + pgvector (DB)", pg_image, "docker-compose.yml"),
         ("pgvector (Python)", _dep_spec(deps, "pgvector"), "apps/api/pyproject.toml"),
         ("Redis (Server)", redis_image, "docker-compose.yml"),
+        ("Mailpit (Dev SMTP)", mailpit_image, "docker-compose.yml"),
         ("Arq", _dep_spec(deps, "arq"), "apps/api/pyproject.toml"),
         ("tree-sitter", _dep_spec(deps, "tree-sitter"), "apps/api/pyproject.toml"),
         ("Anthropic SDK", _dep_spec(deps, "anthropic"), "apps/api/pyproject.toml"),

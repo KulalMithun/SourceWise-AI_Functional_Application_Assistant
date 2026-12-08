@@ -28,9 +28,22 @@ _PASSWORD_UPPER_RE = re.compile(r"[A-Z]")
 _PASSWORD_LOWER_RE = re.compile(r"[a-z]")
 _PASSWORD_DIGIT_OR_SPECIAL_RE = re.compile(r"[0-9!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>/?]")
 
+_COMMON_BREACHED_PASSWORDS = {
+    "password123!",
+    "password1234",
+    "qwerty12345!",
+    "admin123456!",
+    "welcome1234!",
+    "letmein1234!",
+    "changeme123!",
+    "p@ssword1234",
+    "passw0rd123!",
+    "1234567890aa",
+}
 
-def validate_password_policy(password: str) -> list[str]:
-    """Validate password complexity requirements and return human-readable failures."""
+
+def validate_password_policy(password: str, *, email: str | None = None) -> list[str]:
+    """Validate password complexity, breach list, and email checks; return readable failures."""
     failures: list[str] = []
     if len(password) < 10:
         failures.append("Password must be at least 10 characters long.")
@@ -42,6 +55,14 @@ def validate_password_policy(password: str) -> list[str]:
         failures.append("Password must include at least one lowercase letter.")
     if not _PASSWORD_DIGIT_OR_SPECIAL_RE.search(password):
         failures.append("Password must include at least one digit or special character.")
+    normalized = password.strip().lower()
+    if normalized in _COMMON_BREACHED_PASSWORDS:
+        failures.append("Password is too common or appears in known password breach lists.")
+    if email:
+        normalized_email = email.strip().lower()
+        local_part = normalized_email.split("@", 1)[0]
+        if normalized == normalized_email or (len(local_part) >= 4 and normalized == local_part):
+            failures.append("Password must not match your email address.")
     return failures
 
 

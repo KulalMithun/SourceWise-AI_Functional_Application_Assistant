@@ -16,7 +16,10 @@ def test_password_policy_enforcement() -> None:
     assert validate_password_policy("short")
     assert validate_password_policy("alllowercase123")
     assert validate_password_policy("NoDigitsOrSpecials")
-    assert validate_password_policy("ValidPassw0rd!") == []
+    assert validate_password_policy("Password123!")
+    assert validate_password_policy("Alice.PM123!", email="Alice.PM123!@example.com")
+    assert validate_password_policy("alice_pm123!", email="alice_pm123!@example.com")
+    assert validate_password_policy("ValidPassw0rd!", email="alice@example.com") == []
 
 
 def test_argon2id_hashing_and_verification() -> None:

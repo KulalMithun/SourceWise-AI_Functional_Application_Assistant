@@ -1,6 +1,6 @@
 """Admin routes: user management, project access mapping, audit log, ingestion runs, LLM usage."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -8,9 +8,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db, require_admin
+from app.api.deps import get_db, get_email_provider, get_settings_dep, require_admin
 from app.api.v1.schemas import (
     AdminCreateUserRequest,
+    AdminResetLinkRequest,
+    AdminResetLinkResponse,
     AdminResetPasswordRequest,
     AdminUpdateUserRequest,
     AuditLogResponse,
@@ -21,18 +23,29 @@ from app.api.v1.schemas import (
     ProjectMemberResponse,
     UserSummary,
 )
+from app.core.config import Settings
 from app.core.exceptions import AppError
-from app.core.security import hash_password, validate_password_policy
+from app.core.logging import get_logger
+from app.core.security import (
+    generate_opaque_token,
+    hash_password,
+    hash_token,
+    validate_password_policy,
+)
 from app.db.models import (
     AuditLog,
     IngestionRun,
     LLMUsage,
+    PasswordResetToken,
     Project,
     ProjectMember,
     User,
     UserSession,
 )
 from app.services.audit_service import record_audit_event
+from app.services.email_provider import EmailProvider, build_password_reset_email
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -86,7 +99,7 @@ async def create_user(
             detail="A user with that email address already exists.",
         )
 
-    failures = validate_password_policy(payload.password)
+    failures = validate_password_policy(payload.password, email=normalized_email)
     if failures:
         raise AppError(status_code=422, title="Weak Password", detail=" ".join(failures))
 
@@ -174,6 +187,7 @@ async def reset_user_password(
     payload: AdminResetPasswordRequest,
     admin: Annotated[User, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> None:
     """Reset a user's password and revoke all their active sessions."""
     target = (
@@ -187,8 +201,14 @@ async def reset_user_password(
     ).scalar_one_or_none()
     if target is None:
         raise AppError(status_code=404, title="User Not Found", detail="Target user not found.")
+    if target.email.lower() == settings.demo_readonly_email.lower():
+        raise AppError(
+            status_code=403,
+            title="Demo Account Protected",
+            detail="Read-only demo account password cannot be reset.",
+        )
 
-    failures = validate_password_policy(payload.new_password)
+    failures = validate_password_policy(payload.new_password, email=target.email)
     if failures:
         raise AppError(status_code=422, title="Weak Password", detail=" ".join(failures))
 
@@ -209,6 +229,94 @@ async def reset_user_password(
         target_id=str(target.id),
     )
     await db.commit()
+
+
+@router.post("/users/{user_id}/reset-link", response_model=AdminResetLinkResponse)
+async def create_user_reset_link(
+    user_id: UUID,
+    payload: AdminResetLinkRequest,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+    email_provider: Annotated[EmailProvider | None, Depends(get_email_provider)],
+) -> AdminResetLinkResponse:
+    """Generate a one-time password reset link and email it or return it once when needed."""
+    target = (
+        await db.execute(
+            select(User).where(
+                User.id == user_id,
+                User.organization_id == admin.organization_id,
+                User.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        raise AppError(status_code=404, title="User Not Found", detail="Target user not found.")
+    if not target.is_active:
+        raise AppError(
+            status_code=400,
+            title="User Inactive",
+            detail="Reactivate the account before issuing a password reset link.",
+        )
+    if target.email.lower() == settings.demo_readonly_email.lower():
+        raise AppError(
+            status_code=403,
+            title="Demo Account Protected",
+            detail="Read-only demo account password cannot be reset.",
+        )
+
+    now = datetime.now(UTC)
+    expires_at = now + timedelta(minutes=settings.password_reset_token_ttl_minutes)
+    await db.execute(
+        update(PasswordResetToken)
+        .where(PasswordResetToken.user_id == target.id, PasswordResetToken.used_at.is_(None))
+        .values(used_at=now)
+    )
+    raw_token = generate_opaque_token(32)
+    db.add(
+        PasswordResetToken(
+            user_id=target.id,
+            token_hash=hash_token(raw_token),
+            expires_at=expires_at,
+            created_ip="admin-issued",
+        )
+    )
+    await record_audit_event(
+        db,
+        organization_id=admin.organization_id,
+        actor_user_id=admin.id,
+        action="admin.user_reset_link_issued",
+        target_type="user",
+        target_id=str(target.id),
+    )
+    await db.commit()
+
+    reset_url = f"{settings.frontend_base_url.rstrip('/')}/reset-password?token={raw_token}"
+    emailed = False
+    if payload.send_email and email_provider is not None:
+        try:
+            await email_provider.send_email(
+                build_password_reset_email(
+                    to_email=target.email,
+                    full_name=target.full_name,
+                    reset_url=reset_url,
+                    ttl_minutes=settings.password_reset_token_ttl_minutes,
+                    request_ip="admin-triggered",
+                    requested_at=now,
+                )
+            )
+            emailed = True
+        except Exception as exc:
+            logger.warning("admin_reset_link_email_failed", error=str(exc))
+
+    # Return one-time URL when email delivery was skipped, disabled, or failed.
+    returned_url = reset_url if (not emailed or settings.email_provider == "console") else None
+    return AdminResetLinkResponse(
+        user_id=target.id,
+        emailed=emailed,
+        expires_at=expires_at,
+        reset_url=returned_url,
+    )
 
 
 @router.get("/projects/{project_id}/members", response_model=list[ProjectMemberResponse])

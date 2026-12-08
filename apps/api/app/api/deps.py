@@ -17,6 +17,7 @@ from app.core.rate_limit import RateLimiter
 from app.core.security import decode_access_token
 from app.db.models import Project, ProjectMember, User, UserSession
 from app.db.session import get_db_session
+from app.services.email_provider import EmailProvider, build_email_provider
 from app.services.git_provider import GitProvider, HttpGitProvider
 
 _rate_limiter_singleton: RateLimiter | None = None
@@ -54,6 +55,17 @@ def get_git_provider(
     if custom is not None:
         return custom
     return HttpGitProvider(settings)
+
+
+def get_email_provider(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> EmailProvider | None:
+    """Return configured EmailProvider (overridable via app.state in tests)."""
+    if hasattr(request.app.state, "email_provider"):
+        custom: EmailProvider | None = request.app.state.email_provider
+        return custom
+    return build_email_provider(settings)
 
 
 async def get_db(

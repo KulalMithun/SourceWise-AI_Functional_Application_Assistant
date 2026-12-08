@@ -16,6 +16,9 @@ CSRF_HEADER_NAME = "X-CSRF-Token"
 _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _CSRF_EXEMPT_PATHS = {
     "/api/v1/auth/login",
+    "/api/v1/auth/forgot-password",
+    "/api/v1/auth/reset-password/validate",
+    "/api/v1/auth/reset-password",
 }
 
 

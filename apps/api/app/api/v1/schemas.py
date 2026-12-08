@@ -62,6 +62,43 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=10, max_length=128)
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str
+
+
+class ResetTokenValidateRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+
+
+class ResetTokenValidateResponse(BaseModel):
+    valid: bool
+    message: str
+
+
+class ResetPasswordConfirmRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+class ResetPasswordConfirmResponse(BaseModel):
+    message: str
+
+
+class AdminResetLinkRequest(BaseModel):
+    send_email: bool = True
+
+
+class AdminResetLinkResponse(BaseModel):
+    user_id: UUID
+    emailed: bool
+    expires_at: datetime
+    reset_url: str | None = None
+
+
 class AdminCreateUserRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=160)

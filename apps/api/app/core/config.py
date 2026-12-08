@@ -74,6 +74,17 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     demo_readonly_email: str = "demo.pm@sourcewise.dev"
 
+    email_provider: Literal["console", "smtp", "disabled"] = "console"
+    email_from: str = "SourceWise <no-reply@sourcewise.local>"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = False
+    smtp_timeout_seconds: int = Field(default=10, ge=1, le=60)
+    frontend_base_url: str = "http://localhost:3000"
+    password_reset_token_ttl_minutes: int = Field(default=30, ge=5, le=120)
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
@@ -103,6 +114,12 @@ class Settings(BaseSettings):
                 errors.append("COOKIE_SECURE must be true in production.")
             if "*" in self.cors_origins_list:
                 errors.append("CORS_ALLOWED_ORIGINS must not contain '*' in production.")
+            if self.email_provider == "console":
+                errors.append(
+                    "EMAIL_PROVIDER cannot be 'console' in production; set 'smtp' or 'disabled'."
+                )
+            if self.email_provider == "smtp" and not self.smtp_host.strip():
+                errors.append("SMTP_HOST must be configured when EMAIL_PROVIDER is 'smtp'.")
             if errors:
                 raise ValueError("Unsafe production configuration: " + " ".join(errors))
         return self

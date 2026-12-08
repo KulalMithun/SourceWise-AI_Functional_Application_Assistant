@@ -57,6 +57,12 @@ class AuthSessionResponse(BaseModel):
     access_token: str | None = None
 
 
+class AuthPublicConfigResponse(BaseModel):
+    demo_mode: bool
+    demo_email: str | None = None
+    demo_password: str | None = None
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)

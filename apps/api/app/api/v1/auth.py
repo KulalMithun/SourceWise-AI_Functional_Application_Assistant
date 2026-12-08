@@ -20,6 +20,7 @@ from app.api.deps import (
     get_settings_dep,
 )
 from app.api.v1.schemas import (
+    AuthPublicConfigResponse,
     AuthSessionResponse,
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -120,6 +121,20 @@ def _clear_auth_cookies(response: Response, settings: Settings) -> None:
             secure=settings.cookie_secure,
             samesite=settings.cookie_samesite,
         )
+
+
+@router.get("/config", response_model=AuthPublicConfigResponse)
+async def get_public_auth_config(
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> AuthPublicConfigResponse:
+    """Return non-secret login options, including demo credentials only when DEMO_MODE is true."""
+    if not settings.demo_mode:
+        return AuthPublicConfigResponse(demo_mode=False)
+    return AuthPublicConfigResponse(
+        demo_mode=True,
+        demo_email=settings.demo_readonly_email,
+        demo_password="DemoReadOnly1!",
+    )
 
 
 @router.post("/login", response_model=AuthSessionResponse)

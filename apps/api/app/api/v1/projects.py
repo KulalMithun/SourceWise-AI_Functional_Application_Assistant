@@ -1,6 +1,7 @@
 """Project connection wizard, listing, detail, re-sync, and deletion routes."""
 
 import re
+import shutil
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -333,7 +334,4 @@ async def delete_project(
     # Clean up generated document artifacts on disk
     artifact_dir = Path(settings.artifact_storage_dir) / project_id_str
     if artifact_dir.exists() and artifact_dir.is_dir():
-        for file_path in artifact_dir.rglob("*"):
-            if file_path.is_file():
-                file_path.unlink(missing_ok=True)
-        artifact_dir.rmdir()
+        shutil.rmtree(artifact_dir, ignore_errors=True)

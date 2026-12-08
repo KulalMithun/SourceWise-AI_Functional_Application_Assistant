@@ -327,3 +327,22 @@ async def test_lockout_refresh_rotation_and_logout_all(
     )
     assert logout_all_resp.status_code == 204
     assert (await client.get("/api/v1/auth/me")).status_code == 401
+
+
+async def test_public_auth_config_respects_demo_mode(test_settings: Settings) -> None:
+    app_default = create_app(test_settings.model_copy(update={"demo_mode": False}))
+    async with AsyncClient(
+        transport=ASGITransport(app=app_default), base_url="http://test"
+    ) as client:
+        resp = await client.get("/api/v1/auth/config")
+        assert resp.status_code == 200
+        assert resp.json() == {"demo_mode": False, "demo_email": None, "demo_password": None}
+
+    app_demo = create_app(test_settings.model_copy(update={"demo_mode": True}))
+    async with AsyncClient(transport=ASGITransport(app=app_demo), base_url="http://test") as client:
+        resp_demo = await client.get("/api/v1/auth/config")
+        assert resp_demo.status_code == 200
+        body = resp_demo.json()
+        assert body["demo_mode"] is True
+        assert body["demo_email"] == test_settings.demo_readonly_email
+        assert body["demo_password"] == "DemoReadOnly1!"

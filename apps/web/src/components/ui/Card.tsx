@@ -35,9 +35,9 @@ export function PanelHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-3.5">
       <div>
-        <h2 className="text-[17px] font-semibold leading-6 text-text">{title}</h2>
+        <h2 className="text-[18px] font-semibold leading-6 text-text">{title}</h2>
         {description ? (
-          <p className="mt-0.5 text-[13px] text-text-secondary">{description}</p>
+          <p className="mt-0.5 text-[14px] text-text-secondary">{description}</p>
         ) : null}
       </div>
       {actions ? <div className="flex items-center gap-2">{actions}</div> : null}

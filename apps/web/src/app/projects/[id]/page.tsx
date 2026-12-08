@@ -208,7 +208,7 @@ export default function ProjectBriefPage() {
                     <div className="divide-y divide-border/70">
                       {plainSummary.overview.map((stmt, idx) => (
                         <div key={idx} className="px-5 py-4">
-                          <p className="max-w-[74ch] text-[15.5px] leading-[1.65] text-text sm:text-[16px]">
+                          <p className="w-full text-[16px] leading-[1.7] text-text sm:text-[16.5px]">
                             {stmt.text}
                           </p>
                           <EvidenceChips projectId={projectId} items={stmt.evidence} />
@@ -233,7 +233,7 @@ export default function ProjectBriefPage() {
                               {idx + 1}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <p className="text-[13px] leading-relaxed text-text">{step.text}</p>
+                              <p className="text-[14.5px] leading-relaxed text-text">{step.text}</p>
                               <EvidenceChips projectId={projectId} items={step.evidence} />
                             </div>
                           </li>
@@ -255,7 +255,7 @@ export default function ProjectBriefPage() {
                                 strokeWidth={1.75}
                               />
                               <div className="min-w-0 flex-1">
-                                <p className="text-[13px] font-medium text-text">{cap.text}</p>
+                                <p className="text-[14.5px] font-medium text-text">{cap.text}</p>
                                 <EvidenceChips projectId={projectId} items={cap.evidence} />
                               </div>
                             </li>
@@ -281,7 +281,7 @@ export default function ProjectBriefPage() {
                                   strokeWidth={1.75}
                                 />
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-[13px] leading-relaxed text-text">
+                                  <p className="text-[14.5px] leading-relaxed text-text">
                                     {rule.text}
                                   </p>
                                   <EvidenceChips projectId={projectId} items={rule.evidence} />

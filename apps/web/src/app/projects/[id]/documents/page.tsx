@@ -11,6 +11,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelHeader } from "@/components/ui/Card";
+import { SelectMenu } from "@/components/ui/SelectMenu";
 import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/ui/StatePanels";
 
 interface GeneratedDocItem {
@@ -87,21 +88,16 @@ export default function ProjectDocumentsPage() {
             >
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
-                  <label htmlFor="doc-template" className="block text-[13px] font-medium">
+                  <label htmlFor="doc-template" className="block text-[14px] font-medium text-text">
                     Template
                   </label>
-                  <select
+                  <SelectMenu
                     id="doc-template"
+                    ariaLabel="Template"
                     value={template}
-                    onChange={(e) => setTemplate(e.target.value)}
-                    className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
-                  >
-                    {TEMPLATES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setTemplate}
+                    options={TEMPLATES}
+                  />
                 </div>
 
                 <div className="space-y-1 sm:col-span-2">

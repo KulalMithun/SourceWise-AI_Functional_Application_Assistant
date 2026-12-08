@@ -14,6 +14,7 @@ import {
 import { Badge, ConfidenceBadge } from "@/components/ui/Badge";
 import { Panel } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
+import { SelectMenu } from "@/components/ui/SelectMenu";
 import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/ui/StatePanels";
 import { TabsBar } from "@/components/ui/TabsBar";
 
@@ -93,22 +94,21 @@ export default function ProjectKnowledgePage() {
               and dependencies.
             </p>
           </div>
-          <label className="flex items-center gap-2 text-[13px]">
-            <span className="text-text-secondary">Module:</span>
-            <select
-              aria-label="Filter by module"
+          <div className="flex items-center gap-2 text-[14px]">
+            <span className="font-medium text-text-secondary">Module:</span>
+            <SelectMenu
+              ariaLabel="Filter by module"
               value={moduleFilter}
-              onChange={(e) => setModuleFilter(e.target.value)}
-              className="h-8 rounded-control border border-border bg-surface px-2.5 text-[13px]"
-            >
-              <option value="">All modules</option>
-              {modulesList.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={setModuleFilter}
+              searchable
+              searchPlaceholder="Search modules..."
+              className="w-[220px]"
+              options={[
+                { value: "", label: "All modules" },
+                ...modulesList.map((m) => ({ value: m, label: m })),
+              ]}
+            />
+          </div>
         </div>
 
         <TabsBar

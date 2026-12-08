@@ -16,6 +16,7 @@ import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelHeader } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
+import { SelectMenu } from "@/components/ui/SelectMenu";
 import { ErrorState, LoadingSkeleton, NoPermissionState } from "@/components/ui/StatePanels";
 
 interface UsageSummary {
@@ -329,16 +330,16 @@ export default function AdminPage() {
                   aria-label="New user password"
                   className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
                 />
-                <select
+                <SelectMenu
+                  ariaLabel="New user role"
                   value={newRole}
-                  onChange={(e) => setNewRole(e.target.value as "member" | "viewer" | "admin")}
-                  aria-label="New user role"
-                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
-                >
-                  <option value="member">Member</option>
-                  <option value="viewer">Viewer</option>
-                  <option value="admin">Admin</option>
-                </select>
+                  onChange={(v) => setNewRole(v as "member" | "viewer" | "admin")}
+                  options={[
+                    { value: "member", label: "Member" },
+                    { value: "viewer", label: "Viewer" },
+                    { value: "admin", label: "Admin" },
+                  ]}
+                />
                 <Button type="submit" variant="primary" disabled={createUserMutation.isPending}>
                   {createUserMutation.isPending ? "Adding..." : "Create User"}
                 </Button>
@@ -526,35 +527,42 @@ export default function AdminPage() {
             />
             <div className="space-y-3 p-4">
               <div className="flex flex-wrap items-center gap-3">
-                <select
-                  aria-label="Select project to map access"
+                <SelectMenu
+                  ariaLabel="Select project to map access"
                   value={selectedProjectId}
-                  onChange={(e) => setSelectedProjectId(e.target.value)}
-                  className="h-9 rounded-control border border-border bg-surface px-3 text-[13px]"
-                >
-                  <option value="">Select a project...</option>
-                  {(projectsQuery.data?.items || []).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedProjectId}
+                  placeholder="Select a project..."
+                  searchable
+                  searchPlaceholder="Search projects..."
+                  className="w-[240px]"
+                  options={[
+                    { value: "", label: "Select a project..." },
+                    ...(projectsQuery.data?.items || []).map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                    })),
+                  ]}
+                />
 
                 {selectedProjectId ? (
                   <>
-                    <select
-                      aria-label="Select user to grant access"
+                    <SelectMenu
+                      ariaLabel="Select user to grant access"
                       value={selectedUserId}
-                      onChange={(e) => setSelectedUserId(e.target.value)}
-                      className="h-9 rounded-control border border-border bg-surface px-3 text-[13px]"
-                    >
-                      <option value="">Select user to assign...</option>
-                      {(usersQuery.data?.items || []).map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.full_name} ({u.email})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSelectedUserId}
+                      placeholder="Select user to assign..."
+                      searchable
+                      searchPlaceholder="Search users..."
+                      className="w-[280px]"
+                      options={[
+                        { value: "", label: "Select user to assign..." },
+                        ...(usersQuery.data?.items || []).map((u) => ({
+                          value: u.id,
+                          label: u.full_name,
+                          hint: u.email,
+                        })),
+                      ]}
+                    />
                     <Button
                       variant="primary"
                       size="sm"

@@ -17,6 +17,7 @@ import {
   MessageSquare,
   Moon,
   Palette,
+  Search,
   Settings,
   Shield,
   Sun,
@@ -41,9 +42,11 @@ export function AppShell({
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [projectSearch, setProjectSearch] = useState("");
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const switcherRef = useRef<HTMLDivElement | null>(null);
+  const switcherSearchRef = useRef<HTMLInputElement | null>(null);
 
   const { data: projectsData } = useQuery({
     queryKey: ["projects-nav"],
@@ -54,10 +57,15 @@ export function AppShell({
   useEffect(() => {
     setMobileOpen(false);
     setSwitcherOpen(false);
+    setProjectSearch("");
   }, [pathname]);
 
   useEffect(() => {
-    if (!switcherOpen) return;
+    if (!switcherOpen) {
+      setProjectSearch("");
+      return;
+    }
+    window.setTimeout(() => switcherSearchRef.current?.focus(), 0);
     const onMouseDown = (e: MouseEvent) => {
       if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
         setSwitcherOpen(false);
@@ -118,6 +126,12 @@ export function AppShell({
 
   const projects = projectsData?.items || [];
   const activeProject = projects.find((p) => p.id === projectId);
+  const q = projectSearch.trim().toLowerCase();
+  const filteredProjects = q
+    ? projects.filter(
+        (p) => p.name.toLowerCase().includes(q) || p.repo_url.toLowerCase().includes(q)
+      )
+    : projects;
 
   const projectNav = projectId
     ? [
@@ -135,8 +149,8 @@ export function AppShell({
     : [];
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between p-4">
-      <div className="space-y-6">
+    <div className="flex h-full flex-col justify-between overflow-hidden">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         <div className="flex items-center justify-between px-2">
           <Link
             href="/projects"
@@ -259,7 +273,7 @@ export function AppShell({
         ) : null}
       </div>
 
-      <div className="border-t border-border pt-3.5">
+      <div className="shrink-0 border-t border-border bg-surface p-4 pt-3.5">
         <div className="flex items-center gap-2.5 px-2 pb-2.5">
           <span
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-accent-wash text-[12px] font-semibold uppercase text-accent"
@@ -272,7 +286,7 @@ export function AppShell({
               .join("") || "U"}
           </span>
           <div className="min-w-0">
-            <p className="truncate text-[13px] font-medium text-text">{user.full_name}</p>
+            <p className="truncate text-[14px] font-medium text-text">{user.full_name}</p>
             <p className="truncate text-[12px] text-text-muted">
               {user.email} · {user.role}
             </p>
@@ -284,7 +298,7 @@ export function AppShell({
             await logout();
             router.replace("/login");
           }}
-          className="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-[13px] text-text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text"
+          className="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-[14px] font-medium text-text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text"
         >
           <LogOut className="h-[18px] w-[18px]" strokeWidth={1.75} />
           Sign out
@@ -302,8 +316,8 @@ export function AppShell({
         Skip to main content
       </a>
 
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-[264px] shrink-0 border-r border-border bg-surface lg:block">
+      {/* Desktop Sidebar pinned to viewport height so Sign out stays visible while scrolling */}
+      <aside className="sticky top-0 hidden h-[100dvh] w-[272px] shrink-0 border-r border-border bg-surface lg:flex lg:flex-col">
         {sidebarContent}
       </aside>
 
@@ -390,47 +404,72 @@ export function AppShell({
                     <div
                       role="listbox"
                       aria-label="Available projects"
-                      className="sw-accordion-body absolute left-0 top-full z-50 mt-1.5 w-[240px] sm:w-[280px] rounded-panel border border-border bg-surface p-1.5 shadow-elev-2"
+                      className="sw-accordion-body absolute left-0 top-full z-50 mt-1.5 w-[260px] sm:w-[300px] rounded-panel border border-border bg-surface p-1.5 shadow-elev-3"
                     >
-                      {projects.map((p) => {
-                        const isSelected = p.id === projectId;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected}
-                            onClick={() => {
-                              setSwitcherOpen(false);
-                              router.push(`/projects/${p.id}`);
-                            }}
-                            className={cn(
-                              "flex min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] transition-colors duration-[var(--motion-fast)]",
-                              isSelected
-                                ? "bg-accent-wash font-medium text-accent"
-                                : "text-text hover:bg-surface-subtle"
-                            )}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span
+                      <div className="mb-1.5 px-1 pt-0.5">
+                        <div className="relative flex items-center">
+                          <Search
+                            className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-muted"
+                            strokeWidth={1.75}
+                          />
+                          <input
+                            ref={switcherSearchRef}
+                            type="search"
+                            value={projectSearch}
+                            onChange={(e) => setProjectSearch(e.target.value)}
+                            placeholder="Search projects..."
+                            aria-label="Search projects"
+                            className="min-h-[36px] w-full rounded-control border border-border bg-surface-subtle/60 pl-8 pr-2.5 text-[13px] text-text placeholder:text-text-muted focus:border-accent focus:bg-surface"
+                          />
+                        </div>
+                      </div>
+                      <div className="max-h-[260px] space-y-0.5 overflow-y-auto">
+                        {filteredProjects.length === 0 ? (
+                          <p className="px-2.5 py-2 text-[13px] text-text-muted">
+                            No matching projects
+                          </p>
+                        ) : (
+                          filteredProjects.map((p) => {
+                            const isSelected = p.id === projectId;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onClick={() => {
+                                  setSwitcherOpen(false);
+                                  router.push(`/projects/${p.id}`);
+                                }}
                                 className={cn(
-                                  "h-2 w-2 shrink-0 rounded-full",
-                                  p.status === "ready"
-                                    ? "bg-success"
-                                    : p.status === "failed"
-                                      ? "bg-danger"
-                                      : "bg-info"
+                                  "flex min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-[14px] transition-colors duration-[var(--motion-fast)]",
+                                  isSelected
+                                    ? "bg-accent-wash font-semibold text-accent"
+                                    : "text-text hover:bg-surface-subtle"
                                 )}
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">{p.name}</span>
-                            </span>
-                            {isSelected ? (
-                              <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
-                            ) : null}
-                          </button>
-                        );
-                      })}
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      "h-2 w-2 shrink-0 rounded-full",
+                                      p.status === "ready"
+                                        ? "bg-success"
+                                        : p.status === "failed"
+                                          ? "bg-danger"
+                                          : "bg-info"
+                                    )}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">{p.name}</span>
+                                </span>
+                                {isSelected ? (
+                                  <Check className="h-4 w-4 shrink-0 text-accent" strokeWidth={2} />
+                                ) : null}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -472,6 +511,17 @@ export function AppShell({
               ) : (
                 <Moon className="h-[18px] w-[18px]" strokeWidth={1.75} />
               )}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await logout();
+                router.replace("/login");
+              }}
+              aria-label="Sign out of session"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-border bg-surface text-text-secondary shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text lg:hidden"
+            >
+              <LogOut className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </button>
           </div>
         </header>

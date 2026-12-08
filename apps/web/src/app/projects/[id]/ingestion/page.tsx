@@ -130,7 +130,7 @@ export default function ProjectIngestionPage() {
 
   const canModify = user?.role !== "viewer";
   const completedCount = activeRun?.stages.filter((s) => s.status === "completed").length || 0;
-  const totalStages = activeRun?.stages.length || 8;
+  const totalStages = activeRun?.stages.length || 9;
   const pct = Math.round((completedCount / Math.max(1, totalStages)) * 100);
 
   return (

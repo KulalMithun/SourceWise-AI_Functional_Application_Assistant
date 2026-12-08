@@ -8,7 +8,10 @@ async function expectZeroAxeViolations(page: Page) {
     const anims = document
       .getAnimations()
       .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    await Promise.race([
+      Promise.all(anims.map((a) => a.finished.catch(() => {}))),
+      new Promise<void>((resolve) => setTimeout(resolve, 600)),
+    ]);
   });
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
@@ -126,6 +129,308 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     await expectZeroAxeViolations(page);
   });
 
+  test("functional brief renders plain summary above details and passes snapshots at 390/768/1440", async ({
+    page,
+    browserName,
+  }, testInfo) => {
+    const mockBrief = {
+      project_id: "proj-demo-brief",
+      project_name: "Northstar ERP (Sample)",
+      status: "ready",
+      analyzed_commit_sha: "a4f8c19b2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f70",
+      analyzed_at: "2026-12-08T12:00:00Z",
+      brief: {
+        purpose: "Helps teams manage customer orders, supplier purchases, and warehouse stock.",
+        major_capabilities: ["Submit sales orders", "Approve purchase orders", "Dispatch stock"],
+        key_workflows: ["Submit a sales order", "Dispatch stock from a warehouse"],
+        plain_summary: {
+          overview: [
+            {
+              text: "Teams use this application to take customer orders, check credit limits [maximum unpaid balance], and reserve stock.",
+              evidence: [
+                {
+                  file_path: "backend/sales/order_service.py",
+                  line_start: 18,
+                  line_end: 42,
+                },
+              ],
+            },
+            {
+              text: "Warehouse staff dispatch confirmed shipments, which creates customer bills and updates stock counts.",
+              evidence: [
+                {
+                  file_path: "integrations/warehouseRouter.ts",
+                  line_start: 10,
+                  line_end: 30,
+                },
+              ],
+            },
+            {
+              text: "Managers must approve large supplier purchases before orders are accepted.",
+              evidence: [
+                {
+                  file_path: "backend/purchasing/po_service.py",
+                  line_start: 15,
+                  line_end: 34,
+                },
+              ],
+            },
+          ],
+          capabilities: [
+            {
+              text: "Create and submit customer sales orders with credit checks",
+              evidence: [
+                {
+                  file_path: "backend/sales/order_service.py",
+                  line_start: 18,
+                  line_end: 35,
+                },
+              ],
+            },
+            {
+              text: "Approve supplier purchase orders with tiered spending limits",
+              evidence: [
+                {
+                  file_path: "backend/purchasing/po_service.py",
+                  line_start: 14,
+                  line_end: 30,
+                },
+              ],
+            },
+          ],
+          main_process: [
+            {
+              text: "Sales staff create and submit a customer order for review.",
+              evidence: [
+                { file_path: "backend/sales/order_service.py", line_start: 18, line_end: 26 },
+              ],
+            },
+            {
+              text: "The system checks customer credit limits and available warehouse stock.",
+              evidence: [
+                { file_path: "backend/sales/order_service.py", line_start: 27, line_end: 40 },
+              ],
+            },
+            {
+              text: "Warehouse staff dispatch confirmed items to the customer.",
+              evidence: [
+                { file_path: "integrations/warehouseRouter.ts", line_start: 12, line_end: 28 },
+              ],
+            },
+            {
+              text: "Large supplier purchases wait for Finance Manager approval.",
+              evidence: [
+                { file_path: "backend/purchasing/po_service.py", line_start: 18, line_end: 32 },
+              ],
+            },
+            {
+              text: "Billing creates customer invoices and syncs them to the ledger [financial record book].",
+              evidence: [
+                {
+                  file_path: "integrations/BillingWebhookController.java",
+                  line_start: 20,
+                  line_end: 44,
+                },
+              ],
+            },
+          ],
+          key_rules: [
+            {
+              text: "Orders above a customer's credit limit are blocked without a manager override.",
+              evidence: [
+                { file_path: "backend/sales/order_service.py", line_start: 22, line_end: 32 },
+              ],
+            },
+            {
+              text: "Supplier purchases over 5,000 dollars require Finance Manager approval.",
+              evidence: [
+                { file_path: "backend/purchasing/po_service.py", line_start: 20, line_end: 30 },
+              ],
+            },
+          ],
+          roles: [
+            {
+              name: "Sales Representative",
+              can_do: [
+                {
+                  text: "Create and submit customer sales orders.",
+                  evidence: [
+                    { file_path: "backend/sales/order_service.py", line_start: 18, line_end: 28 },
+                  ],
+                },
+              ],
+              cannot_do: [
+                {
+                  text: "Cannot approve large supplier purchases.",
+                  evidence: [
+                    { file_path: "backend/purchasing/po_service.py", line_start: 20, line_end: 30 },
+                  ],
+                },
+              ],
+            },
+            {
+              name: "Finance Manager",
+              can_do: [
+                {
+                  text: "Approve supplier purchase orders over 5,000 dollars.",
+                  evidence: [
+                    { file_path: "backend/purchasing/po_service.py", line_start: 20, line_end: 30 },
+                  ],
+                },
+              ],
+              cannot_do: [],
+            },
+          ],
+          unconfirmed: [
+            "External payment clearing confirmation is not implemented in this codebase.",
+          ],
+        },
+        technical_snapshot: {
+          languages: ["python", "typescript", "java"],
+          frameworks: ["FastAPI", "Express", "Spring Boot"],
+          file_count: 16,
+          commit_sha: "a4f8c19b2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f70",
+          has_fallback_files: false,
+        },
+      },
+      modules: [
+        {
+          title: "Sales Orders",
+          summary:
+            "Lets sales staff create customer orders, check credit limits, and track shipments.",
+          evidence: [
+            {
+              file_path: "backend/sales/order_service.py",
+              line_start: 1,
+              line_end: 45,
+              snippet: "submit",
+            },
+          ],
+        },
+      ],
+      workflows: [
+        {
+          title: "Dispatch stock from a warehouse",
+          summary: "Dispatches outbound stock after checking warehouse staff permission.",
+          module: "Inventory & Warehousing",
+          evidence: [
+            {
+              file_path: "integrations/warehouseRouter.ts",
+              line_start: 10,
+              line_end: 28,
+              snippet: "dispatch",
+            },
+          ],
+        },
+      ],
+      roles: [
+        {
+          title: "Finance Manager: approve purchase order",
+          summary: "Requires Finance Manager approval above 5,000 dollars.",
+          module: "Purchase Orders",
+          evidence: [
+            {
+              file_path: "backend/purchasing/po_service.py",
+              line_start: 20,
+              line_end: 30,
+              snippet: "approve",
+            },
+          ],
+        },
+      ],
+      rules: [
+        {
+          title: "Credit limit check",
+          summary: "Blocks orders above the unpaid credit limit.",
+          module: "Sales Orders",
+          evidence: [
+            {
+              file_path: "backend/sales/order_service.py",
+              line_start: 22,
+              line_end: 32,
+              snippet: "credit",
+            },
+          ],
+        },
+      ],
+      entities: [],
+      integrations: [],
+      dependencies: [],
+    };
+
+    await page.route("**/api/v1/**", async (route) => {
+      const url = route.request().url();
+      if (url.endsWith("/auth/me")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "u1",
+            email: "pm@sourcewise.dev",
+            full_name: "Priya Nair",
+            role: "pm_ba",
+            organization_id: "org1",
+          }),
+        });
+        return;
+      }
+      if (url.endsWith("/projects")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              id: "proj-demo-brief",
+              name: "Northstar ERP (Sample)",
+              slug: "northstar-erp",
+              provider: "github",
+              repo_url: "fixture://erp_sample",
+              default_branch: "main",
+              status: "ready",
+              analyzed_commit_sha: "a4f8c19b2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f70",
+              analyzed_at: "2026-12-08T12:00:00Z",
+              module_count: 5,
+              rule_count: 8,
+            },
+          ]),
+        });
+        return;
+      }
+      if (url.includes("/projects/proj-demo-brief/brief")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(mockBrief),
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    });
+
+    await page.goto("/projects/proj-demo-brief");
+    await expect(page.getByRole("region", { name: "Plain language summary" })).toBeVisible();
+    await expect(page.getByText("commit a4f8c19")).toBeVisible();
+    await expect(page.getByText("commit fixture")).toHaveCount(0);
+    await expect(page.getByText("Roles & permissions").first()).toBeVisible();
+    await expect(page.getByText("Roles & Guards")).toHaveCount(0);
+    const detailsEl = page.locator("details", { hasText: "Details and evidence" });
+    await expect(detailsEl).toBeVisible();
+    await expect(detailsEl).not.toHaveAttribute("open", "");
+    await expectNoHorizontalScroll(page);
+    await expectZeroAxeViolations(page);
+
+    if (testInfo.project.name === "desktop-chrome") {
+      for (const width of [390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectNoHorizontalScroll(page);
+        await expect(page).toHaveScreenshot(`brief-${width}-${browserName}.png`, {
+          animations: "disabled",
+        });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+  });
+
   test("full PM/Admin workflow, mobile sheet, and soft-keyboard chat overlap check", async ({
     page,
   }, testInfo) => {
@@ -147,12 +452,18 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     await page.getByRole("button", { name: "Connect & Start Ingestion" }).click();
 
     await expect(page).toHaveURL(/\/ingestion/);
-    await expect(page.getByText("8/8 stages (100%)")).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText("9/9 stages (100%)")).toBeVisible({ timeout: 30000 });
     await expectNoHorizontalScroll(page);
 
     if (testInfo.project.name === "desktop-chrome") {
       await page.getByRole("link", { name: "Functional Brief" }).click();
-      await expect(page.getByText(/Technical snapshot/)).toBeVisible();
+      const summarySection = page.getByRole("region", { name: "Plain language summary" });
+      await expect(summarySection).toBeVisible();
+      await expect(page.getByText("Roles & permissions").first()).toBeVisible();
+      await expect(page.getByText("commit fixture")).toHaveCount(0);
+      const detailsEl = page.locator("details", { hasText: "Details and evidence" });
+      await expect(detailsEl).toBeVisible();
+      await expect(detailsEl).not.toHaveAttribute("open", "");
       await expectNoHorizontalScroll(page);
       await expectZeroAxeViolations(page);
 

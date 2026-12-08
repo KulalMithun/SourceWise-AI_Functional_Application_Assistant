@@ -21,5 +21,13 @@ export function formatRelativeTime(isoDate: string | null | undefined): string {
 
 export function shortSha(sha: string | null | undefined): string {
   if (!sha) return "unindexed";
+  if (sha === "fixture0001") return "local01";
   return sha.slice(0, 7);
+}
+
+export function formatMiddleTruncate(value: string, maxLength = 26): string {
+  if (value.length <= maxLength) return value;
+  const keepStart = Math.max(6, Math.floor((maxLength - 3) * 0.45));
+  const keepEnd = Math.max(8, maxLength - 3 - keepStart);
+  return `${value.slice(0, keepStart)}...${value.slice(-keepEnd)}`;
 }

@@ -8,46 +8,99 @@ async function expectZeroAxeViolations(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
-test.describe("SourceWise End-to-End Smoke & Accessibility", () => {
-  test("design system route passes axe WCAG 2.2 AA in light and dark modes", async ({ page }) => {
+async function expectNoHorizontalScroll(page: Page) {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth);
+}
+
+test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
+  test("design system passes WCAG 2.2 AA and zero horizontal overflow across devices", async ({
+    page,
+  }) => {
     await page.goto("/design-system");
     await expect(page.getByRole("heading", { name: "SourceWise Design System" })).toBeVisible();
+    await expectNoHorizontalScroll(page);
     await expectZeroAxeViolations(page);
 
-    // Toggle dark theme and verify zero WCAG 2.2 AA violations once transitions settle
     await page.getByRole("button", { name: /Theme:/ }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
     await page.waitForTimeout(200);
+    await expectNoHorizontalScroll(page);
     await expectZeroAxeViolations(page);
   });
 
-  test("login route passes axe WCAG 2.2 AA and announces validation errors accessibly", async ({
+  test("login route passes WCAG 2.2 AA, layout snapshots at 390/768/1440, and keyboard shrink checks", async ({
     page,
-  }) => {
+    browserName,
+  }, testInfo) => {
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Sign in to SourceWise" })).toBeVisible();
+    await expectNoHorizontalScroll(page);
     await expectZeroAxeViolations(page);
 
-    await page.getByRole("button", { name: "Sign in" }).click();
+    // Screenshot assertion at the project's viewport or explicit widths on desktop Chrome
+    if (testInfo.project.name === "desktop-chrome") {
+      for (const width of [390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expectNoHorizontalScroll(page);
+        await expect(page).toHaveScreenshot(`login-${width}-${browserName}.png`, {
+          animations: "disabled",
+        });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    } else {
+      await expectNoHorizontalScroll(page);
+    }
+
+    // Touch tap or click validation check plus reduced viewport height simulating soft keyboard
+    const signInBtn = page.getByRole("button", { name: "Sign in" });
+    const box = await signInBtn.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(36);
+
+    const passwordInput = page.getByLabel("Password");
+    await passwordInput.focus();
+    await page.setViewportSize({ width: 390, height: 420 });
+    await passwordInput.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    const inputBox = await passwordInput.boundingBox();
+    expect(inputBox).not.toBeNull();
+    if (inputBox) {
+      expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(420);
+    }
+
+    await signInBtn.click();
     await expect(
       page.getByRole("alert").filter({ hasText: "Enter both your email address and password." })
     ).toBeVisible();
   });
 
-  test("full PM/Admin workflow and live route accessibility when live stack is running", async ({
+  test("touch interaction and mobile drawer checks on touch devices", async ({
     page,
-  }) => {
+  }, testInfo) => {
+    test.skip(!testInfo.project.use.hasTouch, "Runs on touch-enabled mobile/tablet projects");
+    await page.goto("/design-system");
+    const themeBtn = page.getByRole("button", { name: /Theme:/ });
+    const btnBox = await themeBtn.boundingBox();
+    expect(btnBox?.height).toBeGreaterThanOrEqual(44);
+    await themeBtn.tap();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+  });
+
+  test("full PM/Admin workflow, mobile sheet, and soft-keyboard chat overlap check", async ({
+    page,
+  }, testInfo) => {
     test.skip(!process.env.RUN_LIVE_E2E, "Set RUN_LIVE_E2E=1 when API+Postgres+Redis are running");
 
-    // 1. Login as Admin
     await page.goto("/login");
     await page.getByLabel("Work email").fill("admin@sourcewise.dev");
     await page.getByLabel("Password").fill("AdminPassw0rd!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/projects/);
+    await expectNoHorizontalScroll(page);
     await expectZeroAxeViolations(page);
 
-    // 2. Connect fixture repository
     await page.getByRole("button", { name: "Connect repository" }).click();
     await page.getByLabel("Project display name").fill("E2E ERP");
     await page.getByLabel("HTTPS Repository URL").fill("fixture://erp_sample");
@@ -55,38 +108,54 @@ test.describe("SourceWise End-to-End Smoke & Accessibility", () => {
     await expect(page.getByText(/Read access verified/)).toBeVisible();
     await page.getByRole("button", { name: "Connect & Start Ingestion" }).click();
 
-    // 3. Watch ingestion complete
     await expect(page).toHaveURL(/\/ingestion/);
     await expect(page.getByText("completed").first()).toBeVisible({ timeout: 30000 });
+    await expectNoHorizontalScroll(page);
 
-    // 4. Open brief, ask Q&A, open evidence
-    await page.getByRole("link", { name: "Functional Brief" }).click();
-    await expect(page.getByText(/Technical snapshot/)).toBeVisible();
-    await expectZeroAxeViolations(page);
+    if (testInfo.project.name === "desktop-chrome") {
+      await page.getByRole("link", { name: "Functional Brief" }).click();
+      await expect(page.getByText(/Technical snapshot/)).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await expectZeroAxeViolations(page);
 
-    await page.getByRole("link", { name: "Functional Q&A" }).click();
-    await page
-      .getByPlaceholder("Ask about a workflow, rule, permission, or support issue...")
-      .fill("Can we allow partial shipment of a sales order?");
-    await page.getByRole("button", { name: "Ask" }).click();
-    await expect(page.getByText("Verified evidence")).toBeVisible({ timeout: 20000 });
-    await expectZeroAxeViolations(page);
+      await page.getByRole("link", { name: "Functional Q&A" }).click();
+      const chatInput = page.getByPlaceholder(
+        "Ask about a workflow, rule, permission, or support issue..."
+      );
+      await chatInput.fill("Can we allow partial shipment of a sales order?");
+      await page.getByRole("button", { name: "Ask" }).click();
+      await expect(page.getByText("Verified evidence")).toBeVisible({ timeout: 20000 });
+      await expectNoHorizontalScroll(page);
+      await expectZeroAxeViolations(page);
 
-    // 5. Impact analysis (sections + Mermaid flow)
-    await page.getByRole("link", { name: "Impact Analysis" }).click();
-    await page
-      .getByLabel("Proposed enhancement in plain language")
-      .fill("Allow multiple approval levels on purchase orders");
-    await page.getByRole("button", { name: "Analyze Impact" }).click();
-    await expect(page.getByText(/Indicative Complexity:/)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText("Impact Flow Diagram")).toBeVisible();
-    await expectZeroAxeViolations(page);
+      // Simulate phone viewport + soft keyboard height shrink on chat input
+      await page.setViewportSize({ width: 390, height: 420 });
+      await chatInput.focus();
+      const qaBox = await chatInput.boundingBox();
+      expect(qaBox).not.toBeNull();
+      if (qaBox) {
+        expect(qaBox.y + qaBox.height).toBeLessThanOrEqual(420);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
 
-    // 6. Generate DOCX/PDF docs
-    await page.getByRole("link", { name: "Documents" }).click();
-    await page.getByRole("button", { name: "Generate Documentation" }).click();
-    await expect(page.getByRole("link", { name: "DOCX" }).first()).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole("link", { name: "PDF" }).first()).toBeVisible();
-    await expectZeroAxeViolations(page);
+      await page.getByRole("link", { name: "Impact Analysis" }).click();
+      await page
+        .getByLabel("Proposed enhancement in plain language")
+        .fill("Allow multiple approval levels on purchase orders");
+      await page.getByRole("button", { name: "Analyze Impact" }).click();
+      await expect(page.getByText(/Indicative Complexity:/)).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText("Impact Flow Diagram")).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await expectZeroAxeViolations(page);
+
+      await page.getByRole("link", { name: "Documents" }).click();
+      await page.getByRole("button", { name: "Generate Documentation" }).click();
+      await expect(page.getByRole("link", { name: "DOCX" }).first()).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(page.getByRole("link", { name: "PDF" }).first()).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await expectZeroAxeViolations(page);
+    }
   });
 });

@@ -40,6 +40,7 @@ yarn-debug.log*
 pnpm-debug.log*
 apps/web/playwright-report/
 apps/web/test-results/
+!apps/web/e2e/__screenshots__/
 
 # Environment & Secrets
 .env

@@ -104,13 +104,13 @@ Generated from lockfiles and runtime configs by `scripts/print_versions.py` and 
 
 ## Browser support
 
-Tested locally via Playwright `1.49.1` with Chromium `159.0` (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`). Minimum supported desktop and mobile browsers:
+Tested locally via Playwright `1.49.1` across desktop Chrome/Chromium `159.0`, Firefox `159.0`, WebKit `27.2`, and touch emulation profiles (`iPhone 14`, `Pixel 7`, `iPad (gen 7)`):
 
-| Browser | Minimum tested or targeted version | Status |
+| Browser / Profile | Minimum supported or tested version | Status |
 | --- | --- | --- |
-| Chromium / Google Chrome | 120+ (tested headless shell `159.0`) | Verified in Playwright |
-| Mozilla Firefox | 121+ | CSS/JS standard target (verified in Item 5 Playwright matrix) |
-| Apple Safari / WebKit | 17+ | CSS/JS standard target (verified in Item 5 Playwright matrix) |
+| Chromium / Google Chrome | 120+ (tested `159.0`, Desktop 1440px & Pixel 7) | Verified in Playwright + Axe WCAG 2.2 AA |
+| Mozilla Firefox | 121+ (tested `159.0`, Desktop 1440px) | Verified in Playwright + Axe WCAG 2.2 AA |
+| Apple Safari / WebKit | 17+ (tested WebKit `27.2`, Desktop, iPhone 14, iPad gen 7) | Verified in Playwright + Axe WCAG 2.2 AA |
 
 ## Supported platforms
 

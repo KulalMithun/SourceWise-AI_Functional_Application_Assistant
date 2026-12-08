@@ -83,6 +83,7 @@ export default function ProjectIngestionPage() {
           if (["completed", "failed", "cancelled"].includes(parsed.run.status)) {
             void queryClient.invalidateQueries({ queryKey: ["ingestions", projectId] });
             void queryClient.invalidateQueries({ queryKey: ["project-brief", projectId] });
+            void queryClient.invalidateQueries({ queryKey: ["projects-nav"] });
             es.close();
           }
         }

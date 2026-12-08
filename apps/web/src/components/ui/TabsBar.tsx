@@ -64,7 +64,7 @@ export function TabsBar({
             aria-selected={selected}
             onClick={() => onChange(tab.id)}
             className={cn(
-              "relative z-10 inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-[13px] font-medium transition-colors duration-[var(--motion-fast)] [@media(pointer:coarse)]:min-h-[44px]",
+              "relative z-10 inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-[13px] font-medium [@media(pointer:coarse)]:min-h-[44px]",
               selected ? "text-text" : "text-text-secondary hover:text-text"
             )}
           >

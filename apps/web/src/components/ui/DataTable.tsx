@@ -131,8 +131,8 @@ export function DataTable<T>({
       {totalPages > 1 ? (
         <div className="flex items-center justify-between text-[12px] text-text-secondary tabular-nums">
           <span>
-            Showing {safePage * pageSize + 1}–{Math.min((safePage + 1) * pageSize, sorted.length)}{" "}
-            of {sorted.length}
+            Showing {safePage * pageSize + 1} to{" "}
+            {Math.min((safePage + 1) * pageSize, sorted.length)} of {sorted.length}
           </span>
           <div className="flex items-center gap-1">
             <Button

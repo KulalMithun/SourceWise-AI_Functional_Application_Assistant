@@ -144,7 +144,6 @@ def _render_with_fpdf2(doc_model: StructuredDocument, output_path: Path) -> Path
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
 
-    # Title page
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 20)
     _mc(pdf, 10, doc_model.title)
@@ -156,7 +155,6 @@ def _render_with_fpdf2(doc_model: StructuredDocument, output_path: Path) -> Path
     _mc(pdf, 6, f"Project: {doc_model.project_name}")
     _mc(pdf, 6, f"Generated from commit {doc_model.commit_sha} on {doc_model.generated_at}")
 
-    # TOC page
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 14)
     _mc(pdf, 8, "Table of Contents")
@@ -165,7 +163,6 @@ def _render_with_fpdf2(doc_model: StructuredDocument, output_path: Path) -> Path
         _mc(pdf, 6, f"{idx}. {sec.heading}")
     _mc(pdf, 6, f"{len(doc_model.sections) + 1}. Evidence Appendix")
 
-    # Content pages
     for sec in doc_model.sections:
         pdf.add_page()
         pdf.set_font("Helvetica", "B", 14)
@@ -190,13 +187,12 @@ def _render_with_fpdf2(doc_model: StructuredDocument, output_path: Path) -> Path
             pdf.set_font("Courier", "", 8)
             _mc(pdf, 5, sec.diagram_mermaid)
 
-    # Evidence appendix
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 14)
     _mc(pdf, 8, "Evidence Appendix")
     pdf.set_font("Helvetica", "", 9)
     for ev in doc_model.evidence_appendix:
-        _mc(pdf, 5, f"[{ev.file_path}:{ev.line_range}] {ev.item_title} - {ev.snippet[:100]}")
+        _mc(pdf, 5, f"[{ev.file_path}:{ev.line_range}] {ev.item_title}: {ev.snippet[:100]}")
 
     pdf.output(str(output_path))
     return output_path

@@ -25,13 +25,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     debug: bool = False
 
-    # Database & Redis
     database_url: str = (
         "postgresql+asyncpg://sourcewise:sourcewise_dev_password@localhost:5432/sourcewise"
     )
     redis_url: str = "redis://localhost:6379/0"
 
-    # Security & Auth
     jwt_secret_key: str = Field(default=_UNSAFE_JWT_DEFAULT, min_length=32)
     jwt_access_token_ttl_minutes: int = Field(default=15, ge=5, le=120)
     jwt_refresh_token_ttl_days: int = Field(default=7, ge=1, le=30)
@@ -41,11 +39,9 @@ class Settings(BaseSettings):
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cors_allowed_origins: str = "http://localhost:3000"
 
-    # Login lockout policy
     login_max_failed_attempts: int = Field(default=5, ge=3, le=20)
     login_lockout_base_seconds: int = Field(default=30, ge=5, le=300)
 
-    # LLM & Embeddings
     llm_provider: Literal["anthropic", "openai", "fake"] = "anthropic"
     llm_fast_model: str = "claude-3-5-haiku-latest"
     llm_strong_model: str = "claude-sonnet-4-20250514"
@@ -57,7 +53,6 @@ class Settings(BaseSettings):
     embedding_dimensions: int = Field(default=1536, ge=64, le=3072)
     voyage_api_key: str = ""
 
-    # Cost & Ingestion Guardrails
     global_daily_llm_budget_usd: float = Field(default=25.0, ge=0.1)
     project_monthly_llm_budget_usd: float = Field(default=10.0, ge=0.1)
     max_repo_size_mb: int = Field(default=250, ge=1, le=2048)
@@ -65,12 +60,10 @@ class Settings(BaseSettings):
     max_file_size_bytes: int = Field(default=524288, ge=1024, le=5242880)
     ingestion_clone_timeout_seconds: int = Field(default=120, ge=10, le=600)
 
-    # Git Providers & SSRF
     allowed_git_hosts: str = "github.com,gitlab.com"
     gitlab_default_base_url: str = "https://gitlab.com"
     allow_local_fixture_repos: bool = False
 
-    # Storage & Observability
     artifact_storage_dir: str = "./storage/artifacts"
     sentry_dsn: str = ""
     otel_exporter_otlp_endpoint: str = ""
@@ -78,7 +71,6 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = ""
 
-    # Demo Mode
     demo_mode: bool = False
     demo_readonly_email: str = "demo.pm@sourcewise.dev"
 

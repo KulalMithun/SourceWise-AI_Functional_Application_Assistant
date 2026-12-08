@@ -12,6 +12,11 @@ const compat = new FlatCompat({
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
+    rules: {
+      "no-warning-comments": ["error", { terms: ["todo", "fixme", "xxx"], location: "anywhere" }],
+    },
+  },
+  {
     ignores: [".next/**", "out/**", "node_modules/**", "src/lib/api-schema.d.ts"],
   },
 ];

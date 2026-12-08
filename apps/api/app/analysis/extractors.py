@@ -147,7 +147,6 @@ class PythonWebExtractor:
         prefix_match = _ROUTER_PREFIX_RE.search(content)
         route_prefix = prefix_match.group(1).rstrip("/") if prefix_match else ""
 
-        # Imports
         for node in walk_nodes(tree.root_node):
             if node.type == "import_statement":
                 txt = node_text(node, source_bytes)
@@ -157,7 +156,6 @@ class PythonWebExtractor:
                 if mod_node is not None:
                     result.imports.append(node_text(mod_node, source_bytes).strip())
 
-        # Functions and classes
         self._extract_python_symbols(
             root=tree.root_node,
             source_bytes=source_bytes,
@@ -166,7 +164,6 @@ class PythonWebExtractor:
             result=result,
         )
 
-        # Django urlpatterns
         for m in _DJANGO_PATH_RE.finditer(content):
             line_no = content[: m.start()].count("\n") + 1
             result.routes.append(
@@ -494,7 +491,6 @@ class TypeScriptReactExtractor:
                             )
                         )
 
-        # Express routes
         for m in _EXPRESS_ROUTE_RE.finditer(content):
             line_no = content[: m.start()].count("\n") + 1
             args_tail = m.group(3)
@@ -529,7 +525,6 @@ class TypeScriptReactExtractor:
                         )
                     )
 
-        # NestJS routes
         ctrl_match = _NEST_CTRL_RE.search(content)
         ctrl_prefix = (
             "/" + ctrl_match.group(1).strip("/") if ctrl_match and ctrl_match.group(1) else ""

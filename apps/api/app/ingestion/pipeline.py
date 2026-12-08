@@ -280,7 +280,7 @@ async def run_ingestion_pipeline(
     cached_embeddings: dict[str, Any] = {}
 
     try:
-        # Stage 1: Validate URL & token
+
         async def _stage_validate() -> None:
             validate_repo_url(project.repo_url, settings, resolve_dns=True)
             stages["validate_repo"].detail_message = "URL and host validated (SSRF-safe)."
@@ -292,7 +292,7 @@ async def run_ingestion_pipeline(
             for name in ("shallow_clone", "filter_files", "parse_ast")
         )
 
-        # Stage 2, 3 & 4 inside isolated temp clone lifecycle so clone is always cleaned up
+        # Run clone, filter, and parse inside a temporary directory that always cleans up on exit
         if need_clone_phase:
             with clone_repository_safely(
                 repo_url=project.repo_url,
@@ -454,7 +454,6 @@ async def run_ingestion_pipeline(
                     )
                 )
 
-        # Stage 5: Build dependency graph
         async def _stage_graph() -> None:
             edge_count = await build_project_graph(
                 db, project_id=project.id, parsed_files=parsed_pairs
@@ -463,7 +462,6 @@ async def run_ingestion_pipeline(
 
         await execute_stage("build_graph", _stage_graph)
 
-        # Stage 6: LLM Enrichment (file summaries -> module -> knowledge items -> project brief)
         async def _stage_enrichment() -> None:
             await check_llm_budgets(
                 db,
@@ -734,7 +732,6 @@ async def run_ingestion_pipeline(
                 except Exception as exc:
                     logger.warning("file_enrichment_item_failed", file_path=sf.path, error=str(exc))
 
-            # Hierarchical Module Summaries built from file summaries
             for mod_name, mod_files in modules_map.items():
                 first_file = mod_files[0]
                 file_summaries = [f.summary for f in mod_files if f.summary]
@@ -773,7 +770,6 @@ async def run_ingestion_pipeline(
                     )
                 )
 
-            # Project Brief Synthesis
             all_items = (
                 (
                     await db.execute(
@@ -824,7 +820,6 @@ async def run_ingestion_pipeline(
 
         await execute_stage("llm_enrichment", _stage_enrichment)
 
-        # Stage 7: Batched embeddings & FTS tsvector indexing
         async def _stage_embed() -> None:
             chunks = (
                 (
@@ -868,7 +863,6 @@ async def run_ingestion_pipeline(
 
         await execute_stage("embed_and_index", _stage_embed)
 
-        # Stage 8: Mark ready
         async def _stage_ready() -> None:
             mod_count = int(
                 (

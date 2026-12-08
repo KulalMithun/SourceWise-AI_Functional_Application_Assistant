@@ -33,9 +33,6 @@ class VersionResponse(BaseModel):
     schema_revision: str | None = None
 
 
-# --- Auth & Users ---
-
-
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
@@ -90,9 +87,6 @@ class SessionInfo(BaseModel):
     expires_at: datetime
     user_agent: str | None = None
     ip_address: str | None = None
-
-
-# --- Projects & Connect Wizard ---
 
 
 class RepoValidateRequest(BaseModel):

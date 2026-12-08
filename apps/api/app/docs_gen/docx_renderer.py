@@ -13,7 +13,6 @@ def render_docx(doc_model: StructuredDocument, output_path: Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     doc = DocxBuilder()
 
-    # Title Page
     title_p = doc.add_heading(doc_model.title, level=0)
     title_p.alignment = 0
     sub_p = doc.add_paragraph(doc_model.subtitle)
@@ -23,14 +22,12 @@ def render_docx(doc_model: StructuredDocument, output_path: Path) -> Path:
     doc.add_paragraph(f"Generated from commit {doc_model.commit_sha} on {doc_model.generated_at}")
     doc.add_page_break()
 
-    # Table of Contents overview
     doc.add_heading("Table of Contents", level=1)
     for idx, sec in enumerate(doc_model.sections, start=1):
         doc.add_paragraph(f"{idx}. {sec.heading}", style="List Number")
     doc.add_paragraph(f"{len(doc_model.sections) + 1}. Evidence Appendix")
     doc.add_page_break()
 
-    # Body sections
     for sec in doc_model.sections:
         doc.add_heading(sec.heading, level=1)
         for para in sec.paragraphs:
@@ -59,7 +56,6 @@ def render_docx(doc_model: StructuredDocument, output_path: Path) -> Path:
                 diag_p.runs[0].font.name = "Consolas"
                 diag_p.runs[0].font.size = Pt(9)
 
-    # Evidence Appendix
     doc.add_page_break()
     doc.add_heading("Evidence Appendix", level=1)
     doc.add_paragraph(

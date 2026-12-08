@@ -100,7 +100,6 @@ async def build_project_graph(
         file_node = f"file:{parsed.file_path}"
         mod_node = f"module:{parsed.module_name}"
 
-        # Module -> File membership
         add_edge(
             src_id=mod_node,
             src_type="module",
@@ -115,7 +114,6 @@ async def build_project_graph(
             line_end=1,
         )
 
-        # File -> Import edges (module/file dependencies)
         for imp in parsed.imports:
             imp_clean = imp.replace(".", "/")
             matched_target: ParsedFileResult | None = None
@@ -153,7 +151,6 @@ async def build_project_graph(
                         line_end=20,
                     )
 
-        # Routes -> Handlers
         for route in parsed.routes:
             route_id = f"route:{route.method} {route.path}"
             handler_id = f"symbol:{parsed.file_path}:{route.handler_name}"
@@ -171,7 +168,6 @@ async def build_project_graph(
                 line_end=route.line_end,
             )
 
-        # Permission guards -> target symbol
         for guard in parsed.permission_guards:
             guard_id = f"guard:{guard.guard_name}"
             target_id = f"symbol:{parsed.file_path}:{guard.target_symbol}"
@@ -189,7 +185,6 @@ async def build_project_graph(
                 line_end=guard.line_end,
             )
 
-        # UI Component -> API Call -> Route
         for ui_call in parsed.ui_api_calls:
             ui_id = f"ui:{parsed.file_path}:{ui_call.component_name}"
             normalized_ep = re_normalize_endpoint(ui_call.endpoint_path)
@@ -217,7 +212,6 @@ async def build_project_graph(
                 line_end=ui_call.line_end,
             )
 
-        # Symbol calls & entity usages
         for sym in parsed.symbols:
             src_sym_id = f"symbol:{parsed.file_path}:{sym.qualified_name}"
             for callee in sym.calls:

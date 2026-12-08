@@ -8,7 +8,7 @@ import "@/styles/globals.css";
 import { AppProviders } from "@/components/providers";
 
 export const metadata: Metadata = {
-  title: "SourceWise — Functional Application Assistant",
+  title: "SourceWise: Functional Application Assistant",
   description:
     "Evidence-backed functional intelligence, project briefs, impact analysis, and documentation from real application codebases.",
 };

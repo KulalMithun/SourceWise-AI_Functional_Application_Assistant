@@ -141,7 +141,6 @@ class HttpGitProvider:
                     full_name=str(data.get("full_name", slug)),
                 )
 
-            # GitLab (SaaS or self-managed)
             base = (gitlab_base_url or f"https://{urlparse(validated_url).hostname}").rstrip("/")
             validate_repo_url(base, self._settings, resolve_dns=True)
             if token:

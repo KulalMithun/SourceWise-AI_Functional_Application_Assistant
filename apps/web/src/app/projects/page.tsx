@@ -31,7 +31,6 @@ export default function ProjectsPage() {
   const queryClient = useQueryClient();
   const [wizardOpen, setWizardOpen] = useState(false);
 
-  // Connect wizard state
   const [name, setName] = useState("");
   const [provider, setProvider] = useState<"github" | "gitlab">("github");
   const [repoUrl, setRepoUrl] = useState("");

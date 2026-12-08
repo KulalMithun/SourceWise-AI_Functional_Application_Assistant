@@ -84,7 +84,7 @@ def sanitize_diagnostics_text(text: str) -> str:
 
 def _run_cmd(args: list[str], cwd: Path | None = None, timeout: int = 10) -> str:
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603
             args,
             cwd=cwd,
             capture_output=True,
@@ -95,11 +95,7 @@ def _run_cmd(args: list[str], cwd: Path | None = None, timeout: int = 10) -> str
             timeout=timeout,
         )
         out = (proc.stdout or proc.stderr or "").strip()
-        return (
-            out
-            if proc.returncode == 0
-            else f"unavailable (exit {proc.returncode}): {out}"
-        )
+        return out if proc.returncode == 0 else f"unavailable (exit {proc.returncode}): {out}"
     except FileNotFoundError:
         return "not installed"
     except Exception as exc:
@@ -107,7 +103,7 @@ def _run_cmd(args: list[str], cwd: Path | None = None, timeout: int = 10) -> str
 
 
 def _fetch_json(url: str) -> str:
-    req = urllib.request.Request(url, method="GET")
+    req = urllib.request.Request(url, method="GET")  # noqa: S310
     try:
         with urllib.request.urlopen(req, timeout=2.5) as resp:  # noqa: S310
             body = resp.read().decode("utf-8", errors="replace")
@@ -122,9 +118,7 @@ def _fetch_json(url: str) -> str:
 def collect_diagnostics(api_base_url: str | None = None) -> str:
     """Build a sanitized diagnostics report safe to attach to bug reports."""
     base = (
-        api_base_url
-        or os.environ.get("NEXT_PUBLIC_API_BASE_URL")
-        or "http://localhost:8000/api/v1"
+        api_base_url or os.environ.get("NEXT_PUBLIC_API_BASE_URL") or "http://localhost:8000/api/v1"
     ).rstrip("/")
 
     lines: list[str] = [
@@ -149,16 +143,10 @@ def collect_diagnostics(api_base_url: str | None = None) -> str:
         "## Recent Container Logs (last 200 lines per service)",
     ]
 
-    ps_out = _run_cmd(
-        ["docker", "compose", "ps", "--services"], cwd=_ROOT_DIR, timeout=8
-    )
-    running_services = [
-        s.strip() for s in ps_out.splitlines() if s.strip() in _SERVICES
-    ]
+    ps_out = _run_cmd(["docker", "compose", "ps", "--services"], cwd=_ROOT_DIR, timeout=8)
+    running_services = [s.strip() for s in ps_out.splitlines() if s.strip() in _SERVICES]
     if not running_services:
-        lines.append(
-            "Docker Compose containers are not running or Docker is unavailable."
-        )
+        lines.append("Docker Compose containers are not running or Docker is unavailable.")
     else:
         for svc in running_services:
             lines.append(f"### Service: {svc}")

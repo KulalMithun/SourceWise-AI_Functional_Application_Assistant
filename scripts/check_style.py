@@ -30,7 +30,7 @@ EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 BANNED_RE = re.compile(
     r"\b(?:seamless(?:ly)?|powerful|robust|leverage|cutting-edge|unlock|"
     r"supercharge|revolutionize|delve|comprehensive solution|"
-    r"in today['’]s fast-paced world)\b",
+    r"in today['\u2019]s fast-paced world)\b",
     re.IGNORECASE,
 )
 COMMENT_NOISE_RE = re.compile(
@@ -64,16 +64,12 @@ def check_text_lines(rel_path: str, text: str) -> list[str]:
             if not is_table_or_list:
                 no_inline_code = re.sub(r"`[^`]*`", "", line)
                 if " - " in no_inline_code or re.search(r"\s--\s", no_inline_code):
-                    errors.append(
-                        f"{rel_path}:{line_no}: spaced hyphen dash in markdown prose"
-                    )
+                    errors.append(f"{rel_path}:{line_no}: spaced hyphen dash in markdown prose")
 
         if (is_md and not in_fence) or not is_md:
             match = BANNED_RE.search(line)
             if match:
-                errors.append(
-                    f"{rel_path}:{line_no}: banned filler term '{match.group(0)}'"
-                )
+                errors.append(f"{rel_path}:{line_no}: banned filler term '{match.group(0)}'")
 
         if is_code and COMMENT_NOISE_RE.match(line):
             errors.append(f"{rel_path}:{line_no}: banner or step-narration comment")

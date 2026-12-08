@@ -16,9 +16,7 @@ END_MARKER = "<!-- VERSIONS_TABLE_END -->"
 
 
 def _dep_spec(deps: list[str], package_name: str) -> str:
-    prefix_re = re.compile(
-        rf"^{re.escape(package_name)}(?:\[[^\]]+\])?\s*([<>=!~].+?)(?:;.*)?$"
-    )
+    prefix_re = re.compile(rf"^{re.escape(package_name)}(?:\[[^\]]+\])?\s*([<>=!~].+?)(?:;.*)?$")
     for dep in deps:
         match = prefix_re.match(dep.strip())
         if match:
@@ -38,7 +36,7 @@ def _extract_from_image(dockerfile_path: pathlib.Path, pattern: str) -> str:
 
 
 def build_version_rows(root: pathlib.Path = ROOT_DIR) -> list[tuple[str, str, str]]:
-    """Read pinned component versions from pyproject.toml, package-lock.json, Dockerfiles, and Compose."""
+    """Read pinned versions from pyproject.toml, package-lock.json, Dockerfiles, and Compose."""
     pyproject = tomllib.loads(
         (root / "apps" / "api" / "pyproject.toml").read_text(encoding="utf-8")
     )
@@ -156,15 +154,9 @@ def check_or_update_readme(write: bool = False, root: pathlib.Path = ROOT_DIR) -
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Print or verify README version table."
-    )
-    parser.add_argument(
-        "--write", action="store_true", help="Update README.md in place."
-    )
-    parser.add_argument(
-        "--check", action="store_true", help="Exit non-zero if README.md is stale."
-    )
+    parser = argparse.ArgumentParser(description="Print or verify README version table.")
+    parser.add_argument("--write", action="store_true", help="Update README.md in place.")
+    parser.add_argument("--check", action="store_true", help="Exit non-zero if README.md is stale.")
     args = parser.parse_args()
 
     if args.check:
@@ -175,7 +167,8 @@ def main() -> None:
             sys.exit(1)
         if not in_sync:
             print(
-                "README.md version table is out of date. Run: python scripts/print_versions.py --write"
+                "README.md version table is out of date. "
+                "Run: python scripts/print_versions.py --write"
             )
             sys.exit(1)
         print("README.md version table matches lockfiles and configuration.")

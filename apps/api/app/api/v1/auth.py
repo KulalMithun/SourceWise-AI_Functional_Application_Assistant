@@ -628,7 +628,7 @@ async def confirm_reset_password(
     settings: Annotated[Settings, Depends(get_settings_dep)],
     email_provider: Annotated[EmailProvider | None, Depends(get_email_provider)],
 ) -> ResetPasswordConfirmResponse:
-    """Validate token, update password, clear account lockout, revoke sessions, and consume token."""
+    """Validate token, update password, clear lockout, and revoke active sessions."""
     ip = _client_ip(request)
     await rate_limiter.check(f"auth:reset:ip:{ip}", limit=20, window_seconds=3600)
 

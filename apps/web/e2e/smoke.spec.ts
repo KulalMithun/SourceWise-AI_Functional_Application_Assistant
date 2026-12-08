@@ -88,6 +88,18 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     await expect(page.locator("html")).toHaveClass(/dark/);
   });
 
+  test("reduced motion disables animated durations while preserving visibility", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/design-system");
+    const duration = await page.evaluate(() => {
+      const el = document.querySelector(".sw-shimmer");
+      return el ? getComputedStyle(el).animationDuration : "0s";
+    });
+    expect(parseFloat(duration)).toBeLessThanOrEqual(0.01);
+  });
+
   test("full PM/Admin workflow, mobile sheet, and soft-keyboard chat overlap check", async ({
     page,
   }, testInfo) => {

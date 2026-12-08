@@ -1,15 +1,27 @@
 # Security Policy
 
+This document describes how to report vulnerabilities in SourceWise and which versions receive security fixes. It is written for users, administrators, and security researchers.
+
+## Supported Versions
+
+| Version | Supported | Notes |
+| --- | --- | --- |
+| `0.1.x` (`main`) | Yes | Active security patches and dependency updates |
+| `< 0.1.0` | No | Pre-release development snapshots |
+
 ## Reporting a Vulnerability
 
-Please do not open public GitHub issues for security vulnerabilities.
-Report security findings privately to the project maintainers at `security@sourcewise.example` with:
-- Affected component and endpoint
-- Steps to reproduce
-- Potential impact
+Do not open a public GitHub issue for security vulnerabilities. Report findings privately to `security@sourcewise.example` and include:
 
-We acknowledge reports within 48 hours and provide remediation timelines upon triage.
+- Affected component, endpoint, or file path
+- Step-by-step reproduction instructions
+- Potential impact (for example, tenant boundary bypass, SSRF, or credential exposure)
+- Sanitized logs without real tokens or customer data
+
+## Expected Response Time
+
+Maintainers acknowledge private reports within 48 hours, confirm triage severity within 5 business days, and coordinate remediation and disclosure dates with the reporter before publishing an advisory.
 
 ## Security Architecture
 
-See [docs/security.md](docs/security.md) for the STRIDE threat model, SSRF defenses, token encryption and key rotation procedures, prompt injection mitigations, and data privacy guarantees.
+See [docs/security.md](docs/security.md) for the STRIDE threat model, SSRF rules, MultiFernet token encryption and key rotation, prompt injection mitigations, and password recovery controls.

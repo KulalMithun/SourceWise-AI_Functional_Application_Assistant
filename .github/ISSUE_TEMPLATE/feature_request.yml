@@ -1,0 +1,36 @@
+name: Feature Request
+description: Propose a new capability or workflow improvement for SourceWise.
+title: "[Feature]: "
+labels: ["feature"]
+body:
+  - type: textarea
+    id: problem_being_solved
+    attributes:
+      label: Problem being solved
+      description: Describe the functional workflow or user pain point that is currently blocked or slow.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_behavior
+    attributes:
+      label: Proposed behavior
+      description: Describe how SourceWise should behave and how claims or outputs remain grounded.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives_considered
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds, configuration changes, or alternative designs you considered.
+    validations:
+      required: false
+
+  - type: textarea
+    id: who_benefits
+    attributes:
+      label: Who benefits
+      description: Roles or workflows improved (for example, Project Managers, Business Analysts, Admins).
+    validations:
+      required: true

@@ -1,0 +1,108 @@
+name: Bug Report
+description: Report a reproducible problem in SourceWise.
+title: "[Bug]: "
+labels: ["bug", "needs reproduction"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please run `python scripts/diagnostics.py` (or `make diagnostics`) and attach its sanitized output below. Reproduce issues against `fixtures/erp_sample` when possible so private repository data is not shared.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Short description of the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps_to_reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Exact clicks, requests, or commands needed to reproduce the issue.
+      placeholder: |
+        1. Connect `fixtures/erp_sample`
+        2. Open Functional Q&A
+        3. Ask "..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_result
+    attributes:
+      label: Expected result
+      description: What should have happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual_result
+    attributes:
+      label: Actual result
+      description: What happened instead, including any visible Request ID or status code.
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: Operating system and version
+      placeholder: "macOS 15.1 (arm64), Ubuntu 24.04 (x86_64), Windows 11 23H2"
+    validations:
+      required: true
+
+  - type: input
+    id: browser_version
+    attributes:
+      label: Browser and version
+      placeholder: "Chrome 131, Firefox 133, Safari 18"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: run_mode
+    attributes:
+      label: How it was run
+      options:
+        - Docker Compose
+        - Manual local setup
+    validations:
+      required: true
+
+  - type: input
+    id: app_version_commit
+    attributes:
+      label: App version and commit
+      description: Output from GET /api/v1/version or diagnostics output.
+      placeholder: "0.1.0 (abc1234)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: repo_visibility
+    attributes:
+      label: Repository type being analyzed
+      options:
+        - Fixture repository (fixtures/erp_sample)
+        - Public repository
+        - Private repository
+    validations:
+      required: true
+
+  - type: textarea
+    id: relevant_logs
+    attributes:
+      label: Relevant sanitized logs and diagnostics
+      description: Paste output from `make diagnostics`. Never include tokens, passwords, or private source code.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional screenshots showing the failure or UI state.
+    validations:
+      required: false

@@ -64,6 +64,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/auth/config": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Public Auth Config
+     * @description Return non-secret login options, including demo credentials only when DEMO_MODE is true.
+     */
+    get: operations["get_public_auth_config_api_v1_auth_config_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/login": {
     parameters: {
       query?: never;
@@ -255,7 +275,7 @@ export interface paths {
     put?: never;
     /**
      * Confirm Reset Password
-     * @description Validate token, update password, clear account lockout, revoke sessions, and consume token.
+     * @description Validate token, update password, clear lockout, and revoke active sessions.
      */
     post: operations["confirm_reset_password_api_v1_auth_reset_password_post"];
     delete?: never;
@@ -1023,6 +1043,15 @@ export interface components {
        */
       created_at: string;
     };
+    /** AuthPublicConfigResponse */
+    AuthPublicConfigResponse: {
+      /** Demo Mode */
+      demo_mode: boolean;
+      /** Demo Email */
+      demo_email?: string | null;
+      /** Demo Password */
+      demo_password?: string | null;
+    };
     /** AuthSessionResponse */
     AuthSessionResponse: {
       user: components["schemas"]["UserSummary"];
@@ -1554,6 +1583,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["VersionResponse"];
+        };
+      };
+    };
+  };
+  get_public_auth_config_api_v1_auth_config_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthPublicConfigResponse"];
         };
       };
     };

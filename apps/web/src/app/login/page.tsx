@@ -17,11 +17,31 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resetSuccess, setResetSuccess] = useState(false);
+  const [demoConfig, setDemoConfig] = useState<{
+    demo_mode: boolean;
+    demo_email?: string | null;
+    demo_password?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("reset") === "success") {
       setResetSuccess(true);
     }
+    let mounted = true;
+    void apiRequest<{
+      demo_mode: boolean;
+      demo_email?: string | null;
+      demo_password?: string | null;
+    }>("/auth/config")
+      .then((cfg) => {
+        if (mounted) setDemoConfig(cfg);
+      })
+      .catch(() => {
+        if (mounted) setDemoConfig({ demo_mode: false });
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -138,16 +158,18 @@ export default function LoginPage() {
           </form>
         </Panel>
 
-        <Panel className="bg-surface-subtle/70 p-4 text-[12px] text-text-secondary">
-          <p className="font-semibold text-text">Seeded read-only demo account</p>
-          <p className="mt-1">
-            Email: <code className="font-mono text-text">demo.pm@sourcewise.dev</code> · Password:{" "}
-            <code className="font-mono text-text">DemoReadOnly1!</code>
-          </p>
-          <p className="mt-1 text-text-muted">
-            Demo viewer has read-only access to the seeded Northstar ERP repository.
-          </p>
-        </Panel>
+        {demoConfig?.demo_mode && demoConfig.demo_email && demoConfig.demo_password ? (
+          <Panel className="bg-surface-subtle/70 p-4 text-[12px] text-text-secondary">
+            <p className="font-semibold text-text">Seeded read-only demo account</p>
+            <p className="mt-1">
+              Email: <code className="font-mono text-text">{demoConfig.demo_email}</code> ·
+              Password: <code className="font-mono text-text">{demoConfig.demo_password}</code>
+            </p>
+            <p className="mt-1 text-text-muted">
+              Demo viewer has read-only access to the seeded Northstar ERP repository.
+            </p>
+          </Panel>
+        ) : null}
       </div>
     </main>
   );

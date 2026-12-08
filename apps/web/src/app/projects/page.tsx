@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, GitBranch, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { CheckCircle2, GitBranch, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { ApiProblemError, apiRequest, type Paginated, type ProjectItem } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { formatRelativeTime, shortSha } from "@/lib/utils";
@@ -39,6 +39,8 @@ export default function ProjectsPage() {
   const [token, setToken] = useState("");
   const [validated, setValidated] = useState<ValidateResponse | null>(null);
   const [wizardError, setWizardError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["projects"],
@@ -105,6 +107,20 @@ export default function ProjectsPage() {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (projectId: string) =>
+      apiRequest<void>(`/projects/${projectId}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      setConfirmDeleteId(null);
+      setDeleteError(null);
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+      await queryClient.invalidateQueries({ queryKey: ["projects-nav"] });
+    },
+    onError: (err) => {
+      setDeleteError(err instanceof ApiProblemError ? err.detail : "Failed to delete project.");
+    },
+  });
+
   const canModify = user?.role !== "viewer";
   const projects = data?.items || [];
 
@@ -156,21 +172,36 @@ export default function ProjectsPage() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label htmlFor="wiz-provider" className="block text-[13px] font-medium">
-                      Provider
-                    </label>
-                    <select
-                      id="wiz-provider"
-                      value={provider}
-                      onChange={(e) => {
-                        setProvider(e.target.value as "github" | "gitlab");
-                        setValidated(null);
-                      }}
-                      className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
+                    <span className="block text-[13px] font-medium">Provider</span>
+                    <div
+                      role="group"
+                      aria-label="Provider"
+                      className="grid grid-cols-2 gap-1.5 rounded-control border border-border bg-surface-subtle p-1"
                     >
-                      <option value="github">GitHub</option>
-                      <option value="gitlab">GitLab (SaaS or Self-Managed)</option>
-                    </select>
+                      {(
+                        [
+                          { id: "github", label: "GitHub" },
+                          { id: "gitlab", label: "GitLab" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={provider === opt.id}
+                          onClick={() => {
+                            setProvider(opt.id);
+                            setValidated(null);
+                          }}
+                          className={`min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-[var(--motion-fast)] ${
+                            provider === opt.id
+                              ? "bg-surface text-text shadow-elev-1"
+                              : "text-text-secondary hover:text-text"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="space-y-1">
@@ -308,6 +339,15 @@ export default function ProjectsPage() {
           </Panel>
         ) : null}
 
+        {deleteError ? (
+          <div
+            role="alert"
+            className="rounded-control border border-danger/30 bg-danger-bg p-3 text-[13px] text-danger"
+          >
+            {deleteError}
+          </div>
+        ) : null}
+
         {isLoading ? (
           <LoadingSkeleton rows={3} />
         ) : error ? (
@@ -374,22 +414,60 @@ export default function ProjectsPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {canModify ? (
-                      <Button
-                        size="sm"
-                        disabled={resyncMutation.isPending}
-                        onClick={() => resyncMutation.mutate(p.id)}
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
-                        Re-sync
-                      </Button>
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={resyncMutation.isPending || deleteMutation.isPending}
+                          onClick={() => resyncMutation.mutate(p.id)}
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          Re-sync
+                        </Button>
+                        {confirmDeleteId === p.id ? (
+                          <div className="flex items-center gap-1.5 rounded-control border border-danger/30 bg-danger-bg/60 px-2 py-1">
+                            <span className="text-[12px] font-medium text-danger">Delete?</span>
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              loading={deleteMutation.isPending}
+                              disabled={deleteMutation.isPending}
+                              onClick={() => deleteMutation.mutate(p.id)}
+                            >
+                              Confirm
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            aria-label={`Delete ${p.name}`}
+                            disabled={deleteMutation.isPending}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setConfirmDeleteId(p.id);
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                            Delete
+                          </Button>
+                        )}
+                      </>
                     ) : null}
                     <Link
                       href={
                         p.status === "ready" ? `/projects/${p.id}` : `/projects/${p.id}/ingestion`
                       }
-                      className="inline-flex h-8 items-center rounded-control border border-border bg-surface-subtle px-3 text-[13px] font-medium text-text hover:border-border-strong"
+                      className="inline-flex min-h-[44px] lg:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] items-center rounded-control border border-border bg-surface-subtle px-3.5 text-[13px] font-medium text-text hover:border-border-strong"
                     >
                       {p.status === "ready" ? "Open Brief" : "View Ingestion"}
                     </Link>

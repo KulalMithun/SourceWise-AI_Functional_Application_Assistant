@@ -200,39 +200,42 @@ export default function SettingsPage() {
                   </p>
                 ) : null}
                 <div className="space-y-1">
-                  <label htmlFor="cur-pw" className="block text-[13px] font-medium">
+                  <label htmlFor="cur-pw" className="block text-[14px] font-medium text-text">
                     Current password
                   </label>
                   <input
                     id="cur-pw"
                     type="password"
+                    autoComplete="current-password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[13px]"
+                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[14px]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="new-pw" className="block text-[13px] font-medium">
+                  <label htmlFor="new-pw" className="block text-[14px] font-medium text-text">
                     New password
                   </label>
                   <input
                     id="new-pw"
                     type="password"
+                    autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[13px]"
+                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[14px]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="confirm-pw" className="block text-[13px] font-medium">
+                  <label htmlFor="confirm-pw" className="block text-[14px] font-medium text-text">
                     Confirm new password
                   </label>
                   <input
                     id="confirm-pw"
                     type="password"
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[13px]"
+                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[14px]"
                   />
                 </div>
                 <PasswordChecklist

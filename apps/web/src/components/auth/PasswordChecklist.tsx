@@ -12,9 +12,9 @@ export function evaluatePasswordRules(
   const normalizedEmail = (email || "").trim().toLowerCase();
   const localPart = normalizedEmail.includes("@") ? normalizedEmail.split("@", 1)[0] || "" : "";
   const notMatchingEmail =
-    !normalized ||
-    !normalizedEmail ||
-    (normalized !== normalizedEmail && (localPart.length < 4 || normalized !== localPart));
+    normalized.length > 0 &&
+    (!normalizedEmail ||
+      (normalized !== normalizedEmail && (localPart.length < 4 || normalized !== localPart)));
 
   const rules = [
     { label: "At least 10 characters", met: password.length >= 10 },

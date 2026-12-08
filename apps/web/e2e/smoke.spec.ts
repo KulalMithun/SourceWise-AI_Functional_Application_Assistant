@@ -510,17 +510,32 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
       await expectNoHorizontalScroll(page);
       await expectZeroAxeViolations(page);
 
-      // Verify Settings shows profile details and stats
+      // Verify Settings shows profile details, stats, and blank password checklist at 0/6 met
       await page.getByRole("link", { name: "Settings" }).click();
       await expect(page.getByRole("heading", { name: "Profile, Stats & Security" })).toBeVisible();
       await expect(page.getByText("Ready Briefs")).toBeVisible();
+      await expect(page.getByText("0/6 met")).toBeVisible();
       await expectNoHorizontalScroll(page);
       await expectZeroAxeViolations(page);
 
-      // Verify curved project switcher popup & delete E2E ERP completely
+      // Verify Design System preserves sidebar navigation when logged in and interactive controls work
+      await page.getByRole("link", { name: "Design System" }).click();
+      await expect(page.getByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+      await page.getByRole("tab", { name: /Business Rules/ }).click();
+      await expect(page.getByText(/Business Rules Preview/)).toBeVisible();
+      await page.getByRole("button", { name: "Retry" }).click();
+      await expect(page.getByText("Recovered cleanly after retry")).toBeVisible({ timeout: 5000 });
+      await expect(page.getByRole("button", { name: "Sign out" })).toBeInViewport();
+      await expect(page.locator("html")).not.toHaveClass(/dark/);
+      await expectNoHorizontalScroll(page);
+
+      // Verify searchable curved project switcher popup & delete E2E ERP completely
       const switcherBtn = page.getByRole("button", { name: /Switch project/ });
       await switcherBtn.click();
-      await expect(page.getByRole("listbox", { name: "Available projects" })).toBeVisible();
+      const projectListbox = page.getByRole("listbox", { name: "Available projects" });
+      await expect(projectListbox).toBeVisible();
+      await projectListbox.getByPlaceholder("Search projects...").fill("Northstar");
+      await expect(projectListbox.getByRole("option", { name: /Northstar ERP/ })).toBeVisible();
       await page.keyboard.press("Escape");
 
       await page.getByRole("link", { name: "Projects" }).click();

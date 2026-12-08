@@ -59,15 +59,17 @@ export function ModuleFlowGraph({
           label: `${n.label} (${n.type})`,
         },
         style: {
-          borderRadius: 8,
-          border: isSelected ? "2px solid var(--accent)" : "1px solid var(--border-strong)",
+          boxSizing: "border-box" as const,
+          borderRadius: 10,
+          border: isSelected ? "1px solid var(--accent)" : "1px solid var(--border-strong)",
           background: isSelected ? "var(--accent-wash)" : "var(--surface)",
           color: "var(--text)",
           opacity: isConnected ? 1 : 0.45,
-          fontSize: 12,
-          padding: "7px 10px",
-          width: 210,
-          boxShadow: isSelected ? "var(--shadow-2)" : "var(--shadow-1)",
+          fontSize: 13,
+          padding: "8px 12px",
+          width: 220,
+          boxShadow: isSelected ? "0 0 0 2px var(--accent), var(--shadow-2)" : "var(--shadow-1)",
+          transition: "opacity 120ms ease, background-color 120ms ease, box-shadow 120ms ease",
         },
       };
     });
@@ -149,6 +151,7 @@ export function ModuleFlowGraph({
           edges={rfEdges}
           fitView
           minZoom={0.25}
+          nodesConnectable={false}
           panOnDrag
           zoomOnPinch
           zoomOnScroll

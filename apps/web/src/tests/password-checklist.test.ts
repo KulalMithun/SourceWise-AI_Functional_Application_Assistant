@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { evaluatePasswordRules } from "@/components/auth/PasswordChecklist";
 
 describe("evaluatePasswordRules", () => {
-  it("flags short, simple, or email-matching passwords", () => {
+  it("flags short, simple, or email-matching passwords and starts at zero checks when blank", () => {
+    const empty = evaluatePasswordRules("", "alice@example.com", "");
+    expect(empty.metCount).toBe(0);
+    expect(empty.allMet).toBe(false);
+
     const weak = evaluatePasswordRules("short", "alice@example.com", "short");
     expect(weak.allMet).toBe(false);
 

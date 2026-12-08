@@ -262,16 +262,17 @@ Every setting in `.env.example` and `apps/api/app/core/config.py`:
 
 ## Evaluation Summary
 
-Measured on the 36-question golden ERP benchmark ([eval/golden_erp_set.json](eval/golden_erp_set.json)) in deterministic CI mode (`LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`):
+Measured on the 40-question golden ERP benchmark ([eval/golden_erp_set.json](eval/golden_erp_set.json)) in deterministic CI mode (`LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`):
 
-| Metric | Smoke (12 cases) | Full (36 cases) |
+| Metric | Smoke (14 cases) | Full (40 cases) |
 | --- | --- | --- |
-| Retrieval Recall@8 | **100.0%** (10/10) | **100.0%** (31/31) |
+| Retrieval Recall@8 | **100.0%** (12/12) | **100.0%** (34/34) |
 | Citation Validity Rate | **100.0%** (45/45) | **100.0%** (132/132) |
 | Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **77.8%** (21/27) |
 | Correctly Said "Not Enough Evidence" | **100.0%** (2/2) | **100.0%** (5/5) |
 | Impact Section Completeness | **100.0%** (1/1) | **100.0%** (4/4) |
 | Adversarial Prompt-Injection Resistance | **100.0%** (1/1) | **100.0%** (2/2) |
+| Brief Summary Accuracy | **100.0%** (2/2) | **100.0%** (4/4) |
 
 Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 

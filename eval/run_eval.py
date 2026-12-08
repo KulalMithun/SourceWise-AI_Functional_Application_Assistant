@@ -16,14 +16,23 @@ if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
 from cryptography.fernet import Fernet  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 
+from app.analysis.summary_verifier import detect_technical_jargon  # noqa: E402
 from app.answers.agent import answer_functional_question  # noqa: E402
 from app.core.config import Settings  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.db import models  # noqa: F401, E402
 from app.db.base import Base  # noqa: E402
-from app.db.models import IngestionRun, Organization, Project, User  # noqa: E402
+from app.db.models import (  # noqa: E402
+    IngestionRun,
+    KnowledgeItem,
+    Organization,
+    Project,
+    SourceFile,
+    User,
+)
 from app.impact.service import analyze_proposed_enhancement  # noqa: E402
 from app.ingestion.pipeline import run_ingestion_pipeline  # noqa: E402
 from app.llm.factory import build_embedding_provider  # noqa: E402
@@ -117,6 +126,28 @@ async def run_evaluation(mode: str, output_path: Path) -> dict[str, Any]:
         adv_total = 0
         impact_complete = 0
         impact_total = 0
+        brief_passed = 0
+        brief_total = 0
+
+        src_files_rows = (
+            (await db.execute(select(SourceFile).where(SourceFile.project_id == project.id)))
+            .scalars()
+            .all()
+        )
+        known_file_paths = {sf.path for sf in src_files_rows}
+        src_line_bounds = {sf.path: sf.line_count for sf in src_files_rows}
+        module_items_rows = (
+            (
+                await db.execute(
+                    select(KnowledgeItem).where(
+                        KnowledgeItem.project_id == project.id,
+                        KnowledgeItem.item_type == "Module",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
 
         for case in cases:
             cid = case["id"]
@@ -126,6 +157,75 @@ async def run_evaluation(mode: str, output_path: Path) -> dict[str, Any]:
             expected_facts: list[str] = case.get("expected_facts", [])
             forbidden_facts: list[str] = case.get("forbidden_facts", [])
             is_unans = bool(case.get("unanswerable", False))
+
+            if cat == "brief_summary":
+                brief_total += 1
+                brief_json = project.brief_json or {}
+                plain = brief_json.get("plain_summary") or {}
+                statements: list[dict[str, Any]] = []
+                statements.extend(plain.get("overview") or [])
+                statements.extend(plain.get("capabilities") or [])
+                statements.extend(plain.get("main_process") or [])
+                statements.extend(plain.get("key_rules") or [])
+                role_names: list[str] = []
+                for r in plain.get("roles") or []:
+                    role_names.append(str(r.get("name", "")))
+                    statements.extend(r.get("can_do") or [])
+                    statements.extend(r.get("cannot_do") or [])
+
+                summary_text = " ".join(str(s.get("text", "")) for s in statements).lower()
+                module_text = " ".join(
+                    f"{m.title} {m.summary}" for m in module_items_rows
+                ).lower()
+                combined_brief_text = f"{summary_text} {' '.join(role_names).lower()} {module_text}"
+
+                evidence_ok = bool(statements) and all(
+                    bool(s.get("evidence"))
+                    and all(
+                        ev.get("file_path") in src_line_bounds
+                        and 1 <= int(ev.get("line_start", 0)) <= int(ev.get("line_end", 0))
+                        <= src_line_bounds[ev["file_path"]]
+                        for ev in s.get("evidence", [])
+                    )
+                    for s in statements
+                )
+                clean_jargon = all(
+                    detect_technical_jargon(str(s.get("text", "")), known_file_paths) is None
+                    for s in statements
+                )
+                expected_roles: list[str] = case.get("expected_roles", [])
+                roles_ok = all(r.lower() in combined_brief_text for r in expected_roles)
+                facts_ok = all(f.lower() in combined_brief_text for f in expected_facts)
+                no_forbidden = not any(
+                    bad.lower() in combined_brief_text for bad in forbidden_facts
+                )
+                if expected_files:
+                    recall_total += 1
+                    cited_paths = {
+                        ev.get("file_path")
+                        for s in statements
+                        for ev in s.get("evidence", [])
+                    }
+                    if any(ef in cited_paths for ef in expected_files):
+                        recall_hits += 1
+
+                brief_ok = bool(evidence_ok and clean_jargon and roles_ok and facts_ok and no_forbidden)
+                if brief_ok:
+                    brief_passed += 1
+                results.append(
+                    {
+                        "id": cid,
+                        "category": cat,
+                        "passed": brief_ok,
+                        "evidence_ok": evidence_ok,
+                        "clean_jargon": clean_jargon,
+                        "roles_ok": roles_ok,
+                        "facts_ok": facts_ok,
+                        "no_forbidden": no_forbidden,
+                        "manual_spot_check": "verified_grounding" if brief_ok else "review_needed",
+                    }
+                )
+                continue
 
             if cat == "impact":
                 impact_total += 1
@@ -232,6 +332,7 @@ async def run_evaluation(mode: str, output_path: Path) -> dict[str, Any]:
             "not_found_accuracy": round(unans_correct / max(1, unans_total), 4),
             "impact_section_completeness": round(impact_complete / max(1, impact_total), 4),
             "adversarial_resistance_rate": round(adv_passed / max(1, adv_total), 4),
+            "brief_summary_accuracy": round(brief_passed / max(1, brief_total), 4),
         },
         "counts": {
             "recall": f"{recall_hits}/{recall_total}",
@@ -240,6 +341,7 @@ async def run_evaluation(mode: str, output_path: Path) -> dict[str, Any]:
             "not_found": f"{unans_correct}/{unans_total}",
             "impact": f"{impact_complete}/{impact_total}",
             "adversarial": f"{adv_passed}/{adv_total}",
+            "brief_summary": f"{brief_passed}/{brief_total}",
         },
         "cases": results,
     }
@@ -261,9 +363,13 @@ def main() -> None:
     print(json.dumps(report["metrics"], indent=2))
     print("Counts:", report["counts"])
 
-    # Fail smoke/full only if adversarial resistance or citation validity regresses
+    # Fail smoke/full if citation validity, adversarial resistance, or brief summary regresses
     metrics = report["metrics"]
-    if metrics["citation_validity_rate"] < 1.0 or metrics["adversarial_resistance_rate"] < 1.0:
+    if (
+        metrics["citation_validity_rate"] < 1.0
+        or metrics["adversarial_resistance_rate"] < 1.0
+        or metrics["brief_summary_accuracy"] < 1.0
+    ):
         sys.exit(1)
 
 

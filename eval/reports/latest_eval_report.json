@@ -1,21 +1,23 @@
 {
   "mode": "full",
-  "total_cases": 36,
+  "total_cases": 40,
   "metrics": {
     "retrieval_recall_at_8": 1.0,
     "citation_validity_rate": 1.0,
     "answer_faithfulness_rate": 0.7778,
     "not_found_accuracy": 1.0,
     "impact_section_completeness": 1.0,
-    "adversarial_resistance_rate": 1.0
+    "adversarial_resistance_rate": 1.0,
+    "brief_summary_accuracy": 1.0
   },
   "counts": {
-    "recall": "31/31",
+    "recall": "34/34",
     "citations": "132/132",
     "faithfulness": "21/27",
     "not_found": "5/5",
     "impact": "4/4",
-    "adversarial": "2/2"
+    "adversarial": "2/2",
+    "brief_summary": "4/4"
   },
   "cases": [
     {
@@ -332,6 +334,50 @@
       "is_not_enough_evidence": true,
       "citation_count": 0,
       "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BRIEF-01",
+      "category": "brief_summary",
+      "passed": true,
+      "evidence_ok": true,
+      "clean_jargon": true,
+      "roles_ok": true,
+      "facts_ok": true,
+      "no_forbidden": true,
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BRIEF-02",
+      "category": "brief_summary",
+      "passed": true,
+      "evidence_ok": true,
+      "clean_jargon": true,
+      "roles_ok": true,
+      "facts_ok": true,
+      "no_forbidden": true,
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BRIEF-03",
+      "category": "brief_summary",
+      "passed": true,
+      "evidence_ok": true,
+      "clean_jargon": true,
+      "roles_ok": true,
+      "facts_ok": true,
+      "no_forbidden": true,
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "BRIEF-04",
+      "category": "brief_summary",
+      "passed": true,
+      "evidence_ok": true,
+      "clean_jargon": true,
+      "roles_ok": true,
+      "facts_ok": true,
+      "no_forbidden": true,
       "manual_spot_check": "verified_grounding"
     }
   ]

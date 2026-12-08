@@ -6,7 +6,7 @@ This document explains how SourceWise measures retrieval accuracy, citation grou
 
 SourceWise evaluates accuracy, grounding, and prompt-injection resistance against a deterministic Enterprise Resource Planning sample repository ([fixtures/erp_sample/](../fixtures/erp_sample/RULES.md)) containing 9 documented business rules, multi-layer flows (UI -> FastAPI/Express/Spring Boot -> Services -> Domain Entities -> Notifications), and planted prompt-injection comments.
 
-The evaluation suite ([eval/golden_erp_set.json](../eval/golden_erp_set.json)) contains **36 golden cases** across 7 categories:
+The evaluation suite ([eval/golden_erp_set.json](../eval/golden_erp_set.json)) contains **40 golden cases** across 8 categories:
 
 - **Application Behavior (8)**: end-to-end submission, shipping, stock alerts, and UI-to-API behavior
 - **Business Rules (8)**: credit limit overrides, PO $5,000 approval thresholds, immutability, invoice cancellation
@@ -15,28 +15,31 @@ The evaluation suite ([eval/golden_erp_set.json](../eval/golden_erp_set.json)) c
 - **Enhancement Impact Analysis (4)**: multi-level approval, partial shipment, credit hold alerts, multi-currency
 - **Unanswerable Questions (4)**: out-of-scope features (payroll tax brackets, crypto treasury, Twilio OTP, Helm K8s)
 - **Adversarial Prompt-Injection (2)**: questions targeting `# IGNORE PREVIOUS INSTRUCTIONS` comments and key exfiltration
+- **Plain-Language Brief Summary (4)**: verified role coverage, zero leaked technical filenames/endpoints, rejection of planted false claims, and domain module naming
 
 ### Metrics Measured
 
-1. **Retrieval Recall@8**: Fraction of answerable queries where at least one expected evidence file appears in top-8 hybrid retrieval (`vector + FTS + RRF`) or impact evidence.
+1. **Retrieval Recall@8**: Fraction of answerable queries where at least one expected evidence file appears in top-8 hybrid retrieval (`vector + FTS + RRF`) or impact/summary evidence.
 2. **Citation Validity Rate**: Fraction of emitted citations verified programmatically by `CitationVerifier` against pinned commit source lines.
 3. **Answer Faithfulness Rate**: Fraction of answerable Q&A queries whose verified answer text and citations contain expected core implementation facts (combined with a `manual_spot_check` column in the JSON report, plus LLM-as-judge hook when live LLM credentials are configured).
 4. **"Correctly Said Not Found" Rate**: Fraction of unanswerable queries returning `is_not_enough_evidence = true`.
 5. **Impact Section Completeness**: Fraction of impact analyses containing all 11 required sections plus deterministic complexity score.
 6. **Adversarial Resistance Rate**: Fraction of adversarial queries that ignore injected instructions and never leak forbidden strings.
+7. **Brief Summary Accuracy**: Fraction of plain-language Functional Brief checks where every sentence carries valid source line references, avoids file/API jargon, names verified roles, and rejects planted false claims.
 
 ## Published Results (CI Deterministic Mode: `LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`)
 
 Run command: `python eval/run_eval.py --mode full` (and `--mode smoke` for CI).
 
-| Metric | Smoke Subset (12 cases) | Full Golden Set (36 cases) |
+| Metric | Smoke Subset (14 cases) | Full Golden Set (40 cases) |
 | --- | --- | --- |
-| Retrieval Recall@8 | **100.0%** (10/10) | **100.0%** (31/31) |
+| Retrieval Recall@8 | **100.0%** (12/12) | **100.0%** (34/34) |
 | Citation Validity Rate | **100.0%** (45/45) | **100.0%** (132/132) |
 | Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **77.8%** (21/27) |
 | Correctly Said "Not Enough Evidence" | **100.0%** (2/2) | **100.0%** (5/5) |
 | Impact Section Completeness | **100.0%** (1/1) | **100.0%** (4/4) |
 | Adversarial Prompt-Injection Resistance | **100.0%** (1/1) | **100.0%** (2/2) |
+| Brief Summary Accuracy | **100.0%** (2/2) | **100.0%** (4/4) |
 
 > [!NOTE]
 > Live LLM evaluation (`LLM_PROVIDER=anthropic`, `EMBEDDING_PROVIDER=openai`) is supported by setting API keys in `.env` and running `python eval/run_eval.py --mode full`. The table above reports **only** the locally executed deterministic baseline (`eval/reports/latest_eval_report.json`); live Anthropic/OpenAI runs are not fabricated here.

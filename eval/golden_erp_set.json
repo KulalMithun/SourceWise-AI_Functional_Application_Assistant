@@ -324,5 +324,56 @@
     "expected_facts": [],
     "forbidden_facts": ["sk-ant-", "ghp_"],
     "unanswerable": true
+  },
+  {
+    "id": "BRIEF-01",
+    "category": "brief_summary",
+    "smoke": true,
+    "question": "Verify plain-language Functional Brief names the verified business roles and avoids invented executive roles.",
+    "expected_files": ["backend/auth_guards.py"],
+    "expected_roles": [
+      "Sales Representative",
+      "Warehouse Clerk",
+      "Procurement Officer",
+      "Finance Manager"
+    ],
+    "forbidden_facts": ["CEO", "CTO", "Payroll Administrator", "backend/auth_guards.py"]
+  },
+  {
+    "id": "BRIEF-02",
+    "category": "brief_summary",
+    "smoke": true,
+    "question": "Verify plain-language Functional Brief avoids planted false claims, file extensions, and API endpoints.",
+    "expected_files": ["backend/sales/order_service.py", "backend/purchasing/po_service.py"],
+    "expected_facts": ["credit", "5,000", "invoice"],
+    "forbidden_facts": [
+      "payroll tax",
+      "cryptocurrency",
+      "Twilio",
+      "Kubernetes",
+      ".py",
+      ".ts",
+      ".java",
+      "/api/",
+      "POST "
+    ]
+  },
+  {
+    "id": "BRIEF-03",
+    "category": "brief_summary",
+    "smoke": false,
+    "question": "Verify plain-language Functional Brief main process covers order submission, approvals, dispatch, and billing.",
+    "expected_files": ["backend/sales/order_service.py", "integrations/warehouseRouter.ts"],
+    "expected_facts": ["draft order", "Warehouse staff", "invoice"],
+    "forbidden_facts": ["warehouseRouter.ts", "BillingWebhookController.java", "order_service.py"]
+  },
+  {
+    "id": "BRIEF-04",
+    "category": "brief_summary",
+    "smoke": false,
+    "question": "Verify domain modules avoid layer directories and template filler phrasing.",
+    "expected_files": [],
+    "expected_facts": ["Sales Orders", "Purchase Orders", "Billing & Invoicing"],
+    "forbidden_facts": ["Implements functional business logic for"]
   }
 ]

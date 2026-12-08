@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import { Badge, ConfidenceBadge } from "@/components/ui/Badge";
 import { Panel } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/ui/StatePanels";
+import { TabsBar } from "@/components/ui/TabsBar";
 
 interface KnowledgeEvidenceDTO {
   file_path: string;
@@ -52,6 +53,11 @@ export default function ProjectKnowledgePage() {
   const projectId = params.id;
   const [activeTab, setActiveTab] = useState("all");
   const [moduleFilter, setModuleFilter] = useState("");
+
+  useEffect(() => {
+    const initialModule = new URLSearchParams(window.location.search).get("module");
+    if (initialModule) setModuleFilter(initialModule);
+  }, []);
 
   const knowledgeQuery = useQuery({
     queryKey: ["knowledge", projectId, activeTab, moduleFilter],
@@ -105,24 +111,12 @@ export default function ProjectKnowledgePage() {
           </label>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 border-b border-border pb-2" role="tablist">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === t.key}
-              onClick={() => setActiveTab(t.key)}
-              className={`rounded-control px-3 py-1.5 text-[13px] font-medium ${
-                activeTab === t.key
-                  ? "bg-accent-tint text-accent"
-                  : "text-text-secondary hover:bg-surface-subtle hover:text-text"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <TabsBar
+          tabs={TABS.map((t) => ({ id: t.key, label: t.label }))}
+          activeId={activeTab}
+          onChange={setActiveTab}
+          ariaLabel="Knowledge explorer category"
+        />
 
         {activeTab === "graph" ? (
           graphQuery.isLoading ? (

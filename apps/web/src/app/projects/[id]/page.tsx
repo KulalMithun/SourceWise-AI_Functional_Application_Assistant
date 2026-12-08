@@ -4,12 +4,23 @@ import React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, MessageSquare, FileText, GitBranch } from "lucide-react";
+import {
+  ChevronDown,
+  FileText,
+  GitBranch,
+  Layers,
+  MessageSquare,
+  Plug,
+  ShieldCheck,
+  Users,
+  Workflow,
+} from "lucide-react";
 import { ApiProblemError, apiRequest } from "@/lib/api-client";
 import { shortSha } from "@/lib/utils";
 import { AppShell } from "@/components/shell/AppShell";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Panel, PanelHeader } from "@/components/ui/Card";
+import { CountUpNumber } from "@/components/ui/CountUpNumber";
 import {
   EmptyState,
   ErrorState,
@@ -121,27 +132,64 @@ export default function ProjectBriefPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 href={`/projects/${projectId}/qa`}
-                className="inline-flex h-9 items-center gap-2 rounded-control bg-accent-solid px-3.5 text-[13px] font-medium text-white hover:bg-accent-solid-hover"
+                className="inline-flex min-h-[44px] lg:min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 rounded-control bg-accent-solid px-4 text-[13px] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),var(--shadow-1)] transition-colors duration-[var(--motion-fast)] hover:bg-accent-solid-hover"
               >
-                <MessageSquare className="h-4 w-4" strokeWidth={1.5} />
+                <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.75} />
                 Ask Q&A
               </Link>
               <Link
                 href={`/projects/${projectId}/impact`}
-                className="inline-flex h-9 items-center gap-2 rounded-control border border-border bg-surface px-3.5 text-[13px] font-medium text-text hover:bg-surface-subtle"
+                className="inline-flex min-h-[44px] lg:min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 rounded-control border border-border bg-surface px-4 text-[13px] font-medium text-text shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle"
               >
-                <GitBranch className="h-4 w-4" strokeWidth={1.5} />
+                <GitBranch className="h-[18px] w-[18px]" strokeWidth={1.75} />
                 Impact Analysis
               </Link>
               <Link
                 href={`/projects/${projectId}/documents`}
-                className="inline-flex h-9 items-center gap-2 rounded-control border border-border bg-surface px-3.5 text-[13px] font-medium text-text hover:bg-surface-subtle"
+                className="inline-flex min-h-[44px] lg:min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 rounded-control border border-border bg-surface px-4 text-[13px] font-medium text-text shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle"
               >
-                <FileText className="h-4 w-4" strokeWidth={1.5} />
+                <FileText className="h-[18px] w-[18px]" strokeWidth={1.75} />
                 Export Docs
               </Link>
             </div>
           </div>
+
+          {data.status === "ready" ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {[
+                { label: "Modules", count: data.modules.length, icon: Layers },
+                { label: "Business Rules", count: data.rules.length, icon: ShieldCheck },
+                { label: "Roles & Guards", count: data.roles.length, icon: Users },
+                {
+                  label: "Workflows",
+                  count: data.workflows?.length || data.brief.key_workflows?.length || 0,
+                  icon: Workflow,
+                },
+                { label: "Integrations", count: data.integrations.length, icon: Plug },
+              ].map((stat, idx) => {
+                const Icon = stat.icon;
+                return (
+                  <Panel
+                    key={stat.label}
+                    className="sw-stagger-item flex items-center justify-between p-4"
+                    style={
+                      { "--stagger-delay": `${Math.min(idx, 7) * 40}ms` } as React.CSSProperties
+                    }
+                  >
+                    <div>
+                      <p className="text-[12px] font-medium text-text-muted">{stat.label}</p>
+                      <p className="mt-1 text-[24px] font-semibold leading-8 text-text">
+                        <CountUpNumber value={stat.count} />
+                      </p>
+                    </div>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-control border border-border bg-accent-wash/60 text-accent">
+                      <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                    </span>
+                  </Panel>
+                );
+              })}
+            </div>
+          ) : null}
 
           {data.brief.technical_snapshot?.has_fallback_files ? (
             <PartialFailureBanner
@@ -199,13 +247,35 @@ export default function ProjectBriefPage() {
                   title="Modules & Sub-modules"
                   description="Detected functional boundaries."
                 />
-                <div className="divide-y divide-border">
-                  {data.modules.map((mod) => (
-                    <div key={mod.title} className="p-4">
-                      <p className="text-[14px] font-semibold text-text">{mod.title}</p>
-                      <p className="mt-0.5 text-[13px] text-text-secondary">{mod.summary}</p>
+                <div className="grid gap-3 p-4 sm:grid-cols-2">
+                  {data.modules.map((mod, idx) => (
+                    <Panel
+                      key={mod.title}
+                      interactive
+                      className="sw-stagger-item flex flex-col justify-between p-4"
+                      style={
+                        { "--stagger-delay": `${Math.min(idx, 7) * 40}ms` } as React.CSSProperties
+                      }
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-accent-wash text-accent">
+                              <Layers className="h-4 w-4" strokeWidth={1.75} />
+                            </span>
+                            <p className="text-[14px] font-semibold text-text">{mod.title}</p>
+                          </div>
+                          <Link
+                            href={`/projects/${projectId}/knowledge?module=${encodeURIComponent(mod.title)}`}
+                            className="shrink-0 text-[12px] font-medium text-accent hover:underline"
+                          >
+                            View
+                          </Link>
+                        </div>
+                        <p className="mt-2 text-[13px] text-text-secondary">{mod.summary}</p>
+                      </div>
                       <EvidenceChips projectId={projectId} items={mod.evidence} />
-                    </div>
+                    </Panel>
                   ))}
                 </div>
               </Panel>
@@ -222,10 +292,18 @@ export default function ProjectBriefPage() {
                     </p>
                   ) : (
                     data.roles.slice(0, 8).map((r, i) => (
-                      <div key={i} className="p-4">
-                        <p className="text-[13px] font-semibold text-text">{r.title}</p>
-                        <p className="mt-0.5 text-[13px] text-text-secondary">{r.summary}</p>
-                        <EvidenceChips projectId={projectId} items={r.evidence} />
+                      <div key={i} className="flex items-start gap-3 p-4">
+                        <span
+                          className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-accent-wash text-[11px] font-semibold uppercase text-accent"
+                          aria-hidden="true"
+                        >
+                          {r.title.slice(0, 2)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-text">{r.title}</p>
+                          <p className="mt-0.5 text-[13px] text-text-secondary">{r.summary}</p>
+                          <EvidenceChips projectId={projectId} items={r.evidence} />
+                        </div>
                       </div>
                     ))
                   )}
@@ -326,12 +404,12 @@ export default function ProjectBriefPage() {
           )}
 
           {/* Collapsed Technical Snapshot */}
-          <details className="rounded-panel border border-border bg-surface">
+          <details className="rounded-panel border border-border bg-surface shadow-elev-1">
             <summary className="flex cursor-pointer items-center justify-between px-4 py-3 text-[13px] font-semibold text-text">
               <span>Technical snapshot (collapsed by default)</span>
-              <ChevronDown className="h-4 w-4 text-text-muted" strokeWidth={1.5} />
+              <ChevronDown className="h-4 w-4 text-text-muted" strokeWidth={1.75} />
             </summary>
-            <div className="grid gap-4 border-t border-border p-4 text-[13px] sm:grid-cols-4">
+            <div className="sw-accordion-body grid gap-4 border-t border-border p-4 text-[13px] sm:grid-cols-4">
               <div>
                 <p className="text-[12px] text-text-muted">Languages</p>
                 <p className="mt-0.5 font-medium text-text">

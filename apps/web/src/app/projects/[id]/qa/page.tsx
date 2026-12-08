@@ -68,6 +68,7 @@ export default function ProjectQAPage() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [streamingText, setStreamingText] = useState<string | null>(null);
+  const [flashKey, setFlashKey] = useState(0);
   const [askError, setAskError] = useState<string | null>(null);
   const [devQuestionsByMsg, setDevQuestionsByMsg] = useState<Record<string, string[]>>({});
   const [feedbackByMsg, setFeedbackByMsg] = useState<Record<string, "up" | "down">>({});
@@ -411,6 +412,7 @@ export default function ProjectQAPage() {
                                         lineEnd: cit.line_end,
                                         permalinkUrl: cit.permalink_url,
                                       });
+                                      setFlashKey((k) => k + 1);
                                       setMobileSheetOpen(true);
                                     }}
                                     className="inline-flex min-h-[44px] sm:min-h-0 items-center rounded-control border border-border bg-surface-subtle px-2.5 py-1 font-mono text-[11px] text-accent hover:border-accent"
@@ -453,13 +455,47 @@ export default function ProjectQAPage() {
               )}
 
               {streamingText !== null ? (
-                <Panel className="p-4" aria-live="polite">
-                  <p className="text-[12px] font-medium text-text-muted">
-                    Synthesizing verified answer...
-                  </p>
-                  <p className="mt-1 text-[14px] text-text">
-                    {streamingText}
-                    <span className="inline-block h-4 w-1.5 bg-accent align-middle" />
+                <Panel className="space-y-3 p-4" aria-live="polite">
+                  <ol
+                    className="flex flex-wrap items-center gap-3 text-[12px]"
+                    aria-label="Answer progress"
+                  >
+                    {[
+                      { label: "Searching code", done: streamingText.length > 0 },
+                      { label: "Tracing the flow", done: streamingText.length > 40 },
+                      { label: "Checking evidence", done: streamingText.length > 140 },
+                    ].map((step, idx) => {
+                      const active =
+                        !step.done &&
+                        (idx === 0 ||
+                          (idx === 1 && streamingText.length > 0) ||
+                          (idx === 2 && streamingText.length > 40));
+                      return (
+                        <li key={step.label} className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              step.done
+                                ? "bg-success"
+                                : active
+                                  ? "bg-accent sw-pulse-dot"
+                                  : "bg-border-strong"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span
+                            className={
+                              step.done || active ? "font-medium text-text" : "text-text-muted"
+                            }
+                          >
+                            {step.label}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  <p className="text-[14px] leading-relaxed text-text">
+                    {streamingText || "Searching repository symbols and workflows..."}
+                    <span className="ml-0.5 inline-block h-4 w-1.5 bg-accent align-middle" />
                   </p>
                 </Panel>
               ) : null}
@@ -534,6 +570,7 @@ export default function ProjectQAPage() {
                 highlightStart={selectedCitation.lineStart}
                 highlightEnd={selectedCitation.lineEnd}
                 permalinkUrl={selectedCitation.permalinkUrl}
+                highlightFlashKey={flashKey}
               />
             ) : null}
           </div>

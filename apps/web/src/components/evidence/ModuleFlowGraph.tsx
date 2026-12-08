@@ -26,46 +26,71 @@ export function ModuleFlowGraph({
   edges: GraphEdgeDTO[];
 }) {
   const [mobileMode, setMobileMode] = useState<"list" | "graph">("list");
+  const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
 
   const labelById = useMemo(() => {
     const map = new Map<string, string>();
     for (const n of nodes) map.set(n.id, `${n.label} (${n.type})`);
     return map;
   }, [nodes]);
+
+  const connectedIds = useMemo(() => {
+    if (!activeNodeId) return null;
+    const set = new Set<string>([activeNodeId]);
+    for (const e of edges) {
+      if (e.source === activeNodeId) set.add(e.target);
+      if (e.target === activeNodeId) set.add(e.source);
+    }
+    return set;
+  }, [activeNodeId, edges]);
+
   const rfNodes = useMemo<Node[]>(() => {
     const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
-    return nodes.map((n, idx) => ({
-      id: n.id,
-      position: {
-        x: (idx % cols) * 240,
-        y: Math.floor(idx / cols) * 110,
-      },
-      data: {
-        label: `${n.label} (${n.type})`,
-      },
-      style: {
-        borderRadius: 6,
-        border: "1px solid var(--border-strong)",
-        background: "var(--surface)",
-        color: "var(--text)",
-        fontSize: 12,
-        padding: "6px 10px",
-        width: 210,
-      },
-    }));
-  }, [nodes]);
+    return nodes.map((n, idx) => {
+      const isSelected = activeNodeId === n.id;
+      const isConnected = connectedIds ? connectedIds.has(n.id) : true;
+      return {
+        id: n.id,
+        position: {
+          x: (idx % cols) * 240,
+          y: Math.floor(idx / cols) * 110,
+        },
+        data: {
+          label: `${n.label} (${n.type})`,
+        },
+        style: {
+          borderRadius: 8,
+          border: isSelected ? "2px solid var(--accent)" : "1px solid var(--border-strong)",
+          background: isSelected ? "var(--accent-wash)" : "var(--surface)",
+          color: "var(--text)",
+          opacity: isConnected ? 1 : 0.45,
+          fontSize: 12,
+          padding: "7px 10px",
+          width: 210,
+          boxShadow: isSelected ? "var(--shadow-2)" : "var(--shadow-1)",
+        },
+      };
+    });
+  }, [nodes, activeNodeId, connectedIds]);
 
   const rfEdges = useMemo<Edge[]>(
     () =>
-      edges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        label: e.edge_type,
-        style: { stroke: "var(--text-muted)" },
-        labelStyle: { fontSize: 10, fill: "var(--text-secondary)" },
-      })),
-    [edges]
+      edges.map((e) => {
+        const linked = !activeNodeId || e.source === activeNodeId || e.target === activeNodeId;
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          label: e.edge_type,
+          style: {
+            stroke: linked && activeNodeId ? "var(--accent)" : "var(--text-muted)",
+            strokeWidth: linked && activeNodeId ? 2 : 1.25,
+            opacity: linked ? 1 : 0.25,
+          },
+          labelStyle: { fontSize: 10, fill: "var(--text-secondary)" },
+        };
+      }),
+    [edges, activeNodeId]
   );
 
   return (
@@ -127,6 +152,10 @@ export function ModuleFlowGraph({
           panOnDrag
           zoomOnPinch
           zoomOnScroll
+          onNodeMouseEnter={(_, node) => setActiveNodeId(node.id)}
+          onNodeMouseLeave={() => setActiveNodeId(null)}
+          onNodeClick={(_, node) => setActiveNodeId((prev) => (prev === node.id ? null : node.id))}
+          onPaneClick={() => setActiveNodeId(null)}
         >
           <Background />
           <Controls />

@@ -190,32 +190,73 @@ export default function AdminPage() {
 
           {/* Usage & Cost KPIs */}
           {usageQuery.data ? (
-            <div className="grid gap-3 sm:grid-cols-4">
-              <Panel className="p-4">
-                <p className="text-[12px] text-text-muted">LLM Calls</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums">
-                  {usageQuery.data.total_calls}
-                </p>
-              </Panel>
-              <Panel className="p-4">
-                <p className="text-[12px] text-text-muted">Input / Output Tokens</p>
-                <p className="mt-1 text-[16px] font-semibold tabular-nums">
-                  {usageQuery.data.total_input_tokens.toLocaleString()} /{" "}
-                  {usageQuery.data.total_output_tokens.toLocaleString()}
-                </p>
-              </Panel>
-              <Panel className="p-4">
-                <p className="text-[12px] text-text-muted">Estimated Spend</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums">
-                  ${usageQuery.data.total_cost_usd.toFixed(4)}
-                </p>
-              </Panel>
-              <Panel className="p-4">
-                <p className="text-[12px] text-text-muted">Prompt Cache Hits</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums">
-                  {usageQuery.data.cache_hits}
-                </p>
-              </Panel>
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <Panel className="p-4">
+                  <p className="text-[12px] text-text-muted">LLM Calls</p>
+                  <p className="mt-1 text-[24px] font-semibold tabular-nums">
+                    {usageQuery.data.total_calls}
+                  </p>
+                </Panel>
+                <Panel className="p-4">
+                  <p className="text-[12px] text-text-muted">Input / Output Tokens</p>
+                  <p className="mt-1 text-[17px] font-semibold tabular-nums">
+                    {usageQuery.data.total_input_tokens.toLocaleString()} /{" "}
+                    {usageQuery.data.total_output_tokens.toLocaleString()}
+                  </p>
+                </Panel>
+                <Panel className="p-4">
+                  <p className="text-[12px] text-text-muted">Estimated Spend</p>
+                  <p className="mt-1 text-[24px] font-semibold tabular-nums">
+                    ${usageQuery.data.total_cost_usd.toFixed(4)}
+                  </p>
+                </Panel>
+                <Panel className="p-4">
+                  <p className="text-[12px] text-text-muted">Prompt Cache Hits</p>
+                  <p className="mt-1 text-[24px] font-semibold tabular-nums">
+                    {usageQuery.data.cache_hits}
+                  </p>
+                </Panel>
+              </div>
+
+              {usageQuery.data.by_project.length > 0 ? (
+                <Panel>
+                  <PanelHeader
+                    title="Spend & Call Volume by Project"
+                    description="Direct model call volume and estimated spend per analyzed repository."
+                  />
+                  <div className="space-y-3 p-5">
+                    {(() => {
+                      const maxCalls = Math.max(
+                        1,
+                        ...usageQuery.data.by_project.map((item) => item.calls)
+                      );
+                      return usageQuery.data.by_project.map((proj) => {
+                        const widthPct = Math.max(4, Math.round((proj.calls / maxCalls) * 100));
+                        return (
+                          <div
+                            key={proj.project_id || proj.project_name}
+                            className="space-y-1 text-[13px]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-medium text-text">{proj.project_name}</span>
+                              <span className="text-[12px] tabular-nums text-text-secondary">
+                                {proj.calls} calls · ${proj.cost_usd.toFixed(4)}
+                              </span>
+                            </div>
+                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle">
+                              <div
+                                className="h-full rounded-full bg-accent transition-[width] duration-[var(--motion-slow)] ease-[var(--motion-ease)]"
+                                style={{ width: `${widthPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </Panel>
+              ) : null}
             </div>
           ) : null}
 
@@ -341,7 +382,7 @@ export default function AdminPage() {
                       key: "actions",
                       header: "Actions",
                       render: (u) => (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 opacity-100 transition-opacity duration-[var(--motion-fast)] lg:opacity-75 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
                           <Button
                             size="sm"
                             variant={u.is_active ? "danger" : "secondary"}

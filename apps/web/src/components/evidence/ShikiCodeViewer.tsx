@@ -25,6 +25,7 @@ export function ShikiCodeViewer({
   highlightStart,
   highlightEnd,
   permalinkUrl,
+  highlightFlashKey,
 }: {
   filePath: string;
   language: string;
@@ -32,6 +33,7 @@ export function ShikiCodeViewer({
   highlightStart?: number;
   highlightEnd?: number;
   permalinkUrl?: string | null;
+  highlightFlashKey?: number | string;
 }) {
   const { theme } = useTheme();
   const [tokenLines, setTokenLines] = useState<ThemedToken[][] | null>(null);
@@ -108,11 +110,11 @@ export function ShikiCodeViewer({
 
           return (
             <div
-              key={lineNo}
+              key={isHighlighted && highlightFlashKey ? `${lineNo}-${highlightFlashKey}` : lineNo}
               ref={lineNo === highlightStart ? highlightRef : undefined}
               className={cn(
                 "flex px-3",
-                isHighlighted ? "bg-accent-tint/80 border-l-2 border-accent" : ""
+                isHighlighted ? "bg-accent-wash/80 border-l-2 border-accent sw-evidence-flash" : ""
               )}
             >
               <span className="w-10 shrink-0 select-none pr-3 text-right text-text-muted tabular-nums">

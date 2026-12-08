@@ -211,16 +211,22 @@ export default function ProjectIngestionPage() {
 
             <div className="space-y-4 p-4">
               {/* Determinate progress bar */}
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex justify-between text-[12px] text-text-secondary tabular-nums">
                   <span>Pipeline progress</span>
                   <span>
                     {completedCount}/{totalStages} stages ({pct}%)
                   </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                <div
+                  className="h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle"
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
                   <div
-                    className="h-full bg-accent transition-all duration-150"
+                    className="h-full rounded-full bg-accent transition-[width] duration-[var(--motion-slow)] ease-[var(--motion-ease)]"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -239,15 +245,18 @@ export default function ProjectIngestionPage() {
                 {activeRun.stages.map((st) => (
                   <div
                     key={st.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-[13px]"
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-[13px]"
                   >
                     <div className="flex items-center gap-2.5">
                       {st.status === "completed" ? (
-                        <CheckCircle2 className="h-4 w-4 text-success" strokeWidth={1.5} />
+                        <CheckCircle2
+                          className="h-[18px] w-[18px] text-success transition-transform duration-[var(--motion-fast)]"
+                          strokeWidth={1.75}
+                        />
                       ) : st.status === "failed" ? (
-                        <XCircle className="h-4 w-4 text-danger" strokeWidth={1.5} />
+                        <XCircle className="h-[18px] w-[18px] text-danger" strokeWidth={1.75} />
                       ) : (
-                        <Circle className="h-4 w-4 text-text-muted" strokeWidth={1.5} />
+                        <Circle className="h-[18px] w-[18px] text-text-muted" strokeWidth={1.75} />
                       )}
                       <span className="font-mono font-medium text-text">{st.stage_name}</span>
                       {st.detail_message ? (
@@ -266,6 +275,43 @@ export default function ProjectIngestionPage() {
                   </div>
                 ))}
               </div>
+
+              {activeRun.stages.some(
+                (st) => typeof st.duration_ms === "number" && st.duration_ms > 0
+              ) ? (
+                <div className="space-y-2 rounded-panel border border-border bg-surface-subtle/40 p-4">
+                  <p className="text-[12px] font-semibold text-text">Stage duration breakdown</p>
+                  {(() => {
+                    const maxMs = Math.max(1, ...activeRun.stages.map((s) => s.duration_ms || 0));
+                    return (
+                      <div className="space-y-2">
+                        {activeRun.stages
+                          .filter((s) => typeof s.duration_ms === "number" && s.duration_ms > 0)
+                          .map((st) => {
+                            const barPct = Math.max(
+                              4,
+                              Math.round(((st.duration_ms || 0) / maxMs) * 100)
+                            );
+                            return (
+                              <div key={`${st.id}-bar`} className="space-y-1 text-[12px]">
+                                <div className="flex justify-between tabular-nums text-text-secondary">
+                                  <span className="font-mono">{st.stage_name}</span>
+                                  <span>{st.duration_ms} ms</span>
+                                </div>
+                                <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                                  <div
+                                    className="h-full rounded-full bg-accent transition-[width] duration-[var(--motion-slow)] ease-[var(--motion-ease)]"
+                                    style={{ width: `${barPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : null}
             </div>
           </Panel>
         )}

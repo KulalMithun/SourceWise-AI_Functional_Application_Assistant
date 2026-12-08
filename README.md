@@ -162,11 +162,14 @@ docker compose down
 - Web UI: `http://localhost:3000`
 - API OpenAPI Docs: `http://localhost:8000/api/docs`
 - Mailpit Inbox (local SMTP capture): `http://localhost:8025`
-- Seeded accounts (`make seed` runs automatically via `migrate` service):
+- Seeded starter/demo accounts (`make seed` runs automatically via `migrate` service, **active only when `ALLOW_DEMO_ACCOUNTS=true`** in `.env`; keep `ALLOW_DEMO_ACCOUNTS=false` in production so none of these 4 accounts are seeded or allowed to log in):
   - **Admin**: `admin@sourcewise.dev` / `AdminPassw0rd!`
   - **Member A (Northstar ERP only)**: `usera@sourcewise.dev` / `MemberAPass0rd!`
   - **Member B (Billing Portal only)**: `userb@sourcewise.dev` / `MemberBPass0rd!`
   - **Read-Only Demo Viewer**: `demo.pm@sourcewise.dev` / `DemoReadOnly1!`
+
+> [!IMPORTANT]
+> Set `ALLOW_DEMO_ACCOUNTS=true` in `.env` for local Compose evaluation if you want to sign in with the 4 starter accounts above. Leave `ALLOW_DEMO_ACCOUNTS=false` (the `.env.example` default) in staging and production deployments to skip seeding and block all 4 demo accounts from authentication, even if rows already exist in PostgreSQL.
 
 ### Local development without Docker
 
@@ -223,7 +226,8 @@ Every setting in `.env.example` and `apps/api/app/core/config.py`:
 | `LANGFUSE_PUBLIC_KEY` | `""` | No | Optional Langfuse public key for LLM trace export |
 | `LANGFUSE_SECRET_KEY` | `""` | No | Optional Langfuse secret key |
 | `LANGFUSE_HOST` | `""` | No | Optional self-hosted Langfuse endpoint |
-| `DEMO_MODE` | `false` | No | Enables read-only public demo guidance on `/login` |
+| `ALLOW_DEMO_ACCOUNTS` | `false` | Yes (prod `false`) | Enables seeding and login for the 4 built-in starter/demo accounts; keep `false` in production |
+| `DEMO_MODE` | `false` | No | Shows read-only demo guidance on `/login` (requires `ALLOW_DEMO_ACCOUNTS=true`) |
 | `DEMO_READONLY_EMAIL` | `demo.pm@sourcewise.dev` | No | Email of the seeded read-only viewer account |
 | `EMAIL_PROVIDER` | `console` | Conditional (prod) | Password recovery transport: `console`, `smtp`, or `disabled` |
 | `EMAIL_FROM` | `SourceWise <no-reply@sourcewise.local>` | No | Sender address for password recovery and notification emails |

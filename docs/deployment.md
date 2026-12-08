@@ -91,4 +91,5 @@ See [docs/security.md](security.md#credential-encryption--key-rotation-procedure
 | `ALLOWED_GIT_HOSTS` | Yes | `github.com,gitlab.com` | Comma-separated SSRF host allow-list |
 | `GLOBAL_DAILY_LLM_BUDGET_USD` | No | `25.00` | Hard daily global LLM spend cap |
 | `PROJECT_MONTHLY_LLM_BUDGET_USD` | No | `10.00` | Hard monthly per-project LLM spend cap |
-| `DEMO_MODE` | No | `false` | Enables read-only demo banner/guidance |
+| `ALLOW_DEMO_ACCOUNTS` | Yes (prod `false`) | `false` | Enables seeding and login for the 4 built-in starter/demo accounts (must stay `false` in production) |
+| `DEMO_MODE` | No | `false` | Enables read-only demo banner/guidance when `ALLOW_DEMO_ACCOUNTS=true` |

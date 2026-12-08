@@ -18,6 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analysis.extractors import parse_and_extract_file
 from app.analysis.graph_builder import build_project_graph
 from app.analysis.models import ParsedFileResult
+from app.analysis.summary_verifier import (
+    format_role_guard_title,
+    generate_plain_language_summary,
+    humanize_route_to_business_action,
+    synthesize_module_user_description,
+)
 from app.analysis.ts_parser import detect_language
 from app.core.config import Settings
 from app.core.exceptions import AppError
@@ -36,7 +42,12 @@ from app.db.models import (
     Symbol,
 )
 from app.ingestion.cloner import clone_repository_safely
-from app.ingestion.file_filter import FilterSummary, filter_repository_files
+from app.ingestion.file_filter import (
+    FilterSummary,
+    canonicalize_domain_module,
+    filter_repository_files,
+    is_doc_or_config_file,
+)
 from app.llm.base import (
     EmbeddingProvider,
     LLMProvider,
@@ -48,7 +59,6 @@ from app.llm.base import (
 from app.llm.factory import build_embedding_provider, build_llm_provider
 from app.prompts.v1 import (
     FILE_ENRICHMENT_SYSTEM,
-    PROJECT_BRIEF_SYSTEM,
     PROMPT_VERSION,
     wrap_untrusted_code,
 )
@@ -62,8 +72,9 @@ PIPELINE_STAGES: list[tuple[str, int]] = [
     ("parse_ast", 4),
     ("build_graph", 5),
     ("llm_enrichment", 6),
-    ("embed_and_index", 7),
-    ("mark_ready", 8),
+    ("plain_language_summary", 7),
+    ("embed_and_index", 8),
+    ("mark_ready", 9),
 ]
 
 ALLOWED_KNOWLEDGE_TYPES = {
@@ -519,20 +530,46 @@ async def run_ingestion_pipeline(
 
             parsed_by_path = {p.file_path: p for _, p in parsed_pairs}
 
-            modules_map: dict[str, list[SourceFile]] = defaultdict(list)
+            # Recompute canonical business domain per file without creating layer/doc modules
+            modules_files_map: dict[str, list[SourceFile]] = defaultdict(list)
+            modules_items_map: dict[str, list[KnowledgeItem]] = defaultdict(list)
             for sf in src_files:
-                modules_map[sf.module_name].append(sf)
+                if is_doc_or_config_file(sf.path):
+                    sf.module_name = "Documentation & Config"
+                    continue
+                parsed = parsed_by_path.get(sf.path)
+                domain_mod = canonicalize_domain_module(
+                    sf.path,
+                    entities=[e.name for e in parsed.entities] if parsed else None,
+                    route_paths=[r.path for r in parsed.routes] if parsed else None,
+                )
+                if domain_mod:
+                    sf.module_name = domain_mod
+                    modules_files_map[domain_mod].append(sf)
+                else:
+                    sf.module_name = "Shared Application"
 
             # Structural knowledge items directly from AST extractors (entities, routes, guards)
             for path, parsed in parsed_by_path.items():
                 sf = src_by_path[path]
                 file_lines = sf.content.splitlines()
+                base_mod = (
+                    sf.module_name
+                    if sf.module_name not in {"Shared Application", "Documentation & Config"}
+                    else None
+                )
+
                 for ent in parsed.entities:
+                    ent_mod = (
+                        base_mod
+                        or canonicalize_domain_module(path, entities=[ent.name])
+                        or "Shared Application"
+                    )
                     ki = KnowledgeItem(
                         project_id=project.id,
                         item_type="Entity",
                         title=ent.name,
-                        module_name=parsed.module_name,
+                        module_name=ent_mod,
                         summary=(
                             f"Business entity '{ent.name}' tracking fields: "
                             f"{', '.join(ent.fields[:10]) or 'none listed'}."
@@ -546,6 +583,11 @@ async def run_ingestion_pipeline(
                     )
                     db.add(ki)
                     await db.flush()
+                    if ent_mod not in {"Shared Application", "Documentation & Config"}:
+                        modules_files_map.setdefault(ent_mod, [])
+                        if sf not in modules_files_map[ent_mod]:
+                            modules_files_map[ent_mod].append(sf)
+                        modules_items_map[ent_mod].append(ki)
                     snippet_line = (
                         file_lines[ent.line_start - 1].strip()[:300]
                         if 1 <= ent.line_start <= len(file_lines)
@@ -564,24 +606,36 @@ async def run_ingestion_pipeline(
                         )
                     )
                 for guard in parsed.permission_guards:
+                    guard_mod = (
+                        base_mod
+                        or canonicalize_domain_module(path, route_paths=[guard.target_symbol])
+                        or "Access Control"
+                    )
                     ki = KnowledgeItem(
                         project_id=project.id,
                         item_type="Role",
-                        title=(
-                            f"{guard.guard_name}: "
-                            f"{', '.join(guard.roles_or_permissions) or guard.target_symbol}"
+                        title=format_role_guard_title(
+                            guard.roles_or_permissions, guard.target_symbol
                         ),
-                        module_name=parsed.module_name,
-                        summary=f"Restricts access to '{guard.target_symbol}' by authorized role.",
+                        module_name=guard_mod,
+                        summary=(
+                            f"Restricts access to {guard.target_symbol.replace('_', ' ')} "
+                            "by authorized user role."
+                        ),
                         confidence="high",
                         is_fallback=parsed.is_fallback_parsed,
                         metadata_json={
+                            "guard_name": guard.guard_name,
                             "roles": list(guard.roles_or_permissions),
                             "target_symbol": guard.target_symbol,
                         },
                     )
                     db.add(ki)
                     await db.flush()
+                    modules_files_map.setdefault(guard_mod, [])
+                    if sf not in modules_files_map[guard_mod]:
+                        modules_files_map[guard_mod].append(sf)
+                    modules_items_map[guard_mod].append(ki)
                     snippet_line = (
                         file_lines[guard.line_start - 1].strip()[:300]
                         if 1 <= guard.line_start <= len(file_lines)
@@ -600,20 +654,35 @@ async def run_ingestion_pipeline(
                         )
                     )
                 for route in parsed.routes:
+                    route_mod = (
+                        base_mod
+                        or canonicalize_domain_module(path, route_paths=[route.path])
+                        or "Shared Application"
+                    )
+                    wf_title, wf_summary = humanize_route_to_business_action(
+                        route.method, route.path, route.handler_name
+                    )
                     ki = KnowledgeItem(
                         project_id=project.id,
                         item_type="Workflow",
-                        title=f"Endpoint flow: {route.method} {route.path}",
-                        module_name=parsed.module_name,
-                        summary=(
-                            f"Handles {route.method} requests on '{route.path}' via "
-                            f"'{route.handler_name}'."
-                        ),
+                        title=wf_title,
+                        module_name=route_mod,
+                        summary=wf_summary,
                         confidence="high" if not parsed.is_fallback_parsed else "low",
                         is_fallback=parsed.is_fallback_parsed,
+                        metadata_json={
+                            "http_method": route.method,
+                            "route_path": route.path,
+                            "handler_name": route.handler_name,
+                        },
                     )
                     db.add(ki)
                     await db.flush()
+                    if route_mod not in {"Shared Application", "Documentation & Config"}:
+                        modules_files_map.setdefault(route_mod, [])
+                        if sf not in modules_files_map[route_mod]:
+                            modules_files_map[route_mod].append(sf)
+                        modules_items_map[route_mod].append(ki)
                     snippet_line = (
                         file_lines[route.line_start - 1].strip()[:300]
                         if 1 <= route.line_start <= len(file_lines)
@@ -635,13 +704,16 @@ async def run_ingestion_pipeline(
             # File-level LLM enrichment (content-hash cache respected when sf.summary cached)
             for sf in src_files:
                 await _check_not_cancelled(db, run.id)
-                if sf.summary:
+                if sf.summary is not None and sf.path in cached_items_by_file:
                     for old_ki, old_ev in cached_items_by_file.get(sf.path, []):
+                        item_mod = old_ki.module_name
+                        if item_mod in {"backend", "api", "core", "utils", "common"}:
+                            item_mod = sf.module_name
                         restored = KnowledgeItem(
                             project_id=project.id,
                             item_type=old_ki.item_type,
                             title=old_ki.title,
-                            module_name=sf.module_name,
+                            module_name=item_mod,
                             summary=old_ki.summary,
                             confidence=old_ki.confidence,
                             is_fallback=old_ki.is_fallback,
@@ -649,6 +721,8 @@ async def run_ingestion_pipeline(
                         )
                         db.add(restored)
                         await db.flush()
+                        if item_mod not in {"Shared Application", "Documentation & Config"}:
+                            modules_items_map[item_mod].append(restored)
                         db.add(
                             KnowledgeEvidence(
                                 project_id=project.id,
@@ -706,17 +780,28 @@ async def run_ingestion_pipeline(
                     for item in enriched.items:
                         if not validate_knowledge_item_evidence(item, sf):
                             continue
+                        item_mod = sf.module_name
+                        if item_mod in {"Shared Application", "Documentation & Config"}:
+                            item_mod = (
+                                canonicalize_domain_module(sf.path, entities=[item.title])
+                                or sf.module_name
+                            )
                         ki = KnowledgeItem(
                             project_id=project.id,
                             item_type=item.item_type,
                             title=item.title[:250],
-                            module_name=sf.module_name,
+                            module_name=item_mod,
                             summary=item.summary,
                             confidence="low" if sf.is_fallback_parsed else item.confidence.lower(),
                             is_fallback=sf.is_fallback_parsed,
                         )
                         db.add(ki)
                         await db.flush()
+                        if item_mod not in {"Shared Application", "Documentation & Config"}:
+                            modules_files_map.setdefault(item_mod, [])
+                            if sf not in modules_files_map[item_mod]:
+                                modules_files_map[item_mod].append(sf)
+                            modules_items_map[item_mod].append(ki)
                         db.add(
                             KnowledgeEvidence(
                                 project_id=project.id,
@@ -732,21 +817,23 @@ async def run_ingestion_pipeline(
                 except Exception as exc:
                     logger.warning("file_enrichment_item_failed", file_path=sf.path, error=str(exc))
 
-            for mod_name, mod_files in modules_map.items():
+            # Build canonical business-domain Module records (no layer/doc/config modules)
+            for mod_name in sorted(modules_files_map):
+                mod_files = [
+                    f for f in modules_files_map[mod_name] if not is_doc_or_config_file(f.path)
+                ]
+                if not mod_files:
+                    continue
+                mod_items = modules_items_map.get(mod_name, [])
+                mod_summary = synthesize_module_user_description(mod_name, mod_items)
                 first_file = mod_files[0]
-                file_summaries = [f.summary for f in mod_files if f.summary]
-                mod_summary = (
-                    " ".join(file_summaries[:3])
-                    if file_summaries
-                    else f"Functional module '{mod_name}' spanning {len(mod_files)} files."
-                )
                 ki = KnowledgeItem(
                     project_id=project.id,
                     item_type="Module",
                     title=mod_name,
                     module_name=mod_name,
                     summary=mod_summary[:500],
-                    confidence="high",
+                    confidence="high" if mod_summary else "low",
                     is_fallback=all(f.is_fallback_parsed for f in mod_files),
                     metadata_json={
                         "file_count": len(mod_files),
@@ -770,6 +857,32 @@ async def run_ingestion_pipeline(
                     )
                 )
 
+            total_items = len(
+                (
+                    await db.execute(
+                        select(KnowledgeItem.id).where(KnowledgeItem.project_id == project.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            stages["llm_enrichment"].detail_message = f"Extracted {total_items} knowledge items."
+
+        await execute_stage("llm_enrichment", _stage_enrichment)
+
+        async def _stage_plain_summary() -> None:
+            await check_llm_budgets(
+                db,
+                settings=settings,
+                organization_id=project.organization_id,
+                project_id=project.id,
+            )
+            src_files = (
+                (await db.execute(select(SourceFile).where(SourceFile.project_id == project.id)))
+                .scalars()
+                .all()
+            )
+            src_by_path = {sf.path: sf for sf in src_files}
             all_items = (
                 (
                     await db.execute(
@@ -779,35 +892,48 @@ async def run_ingestion_pipeline(
                 .scalars()
                 .all()
             )
-            brief_lines = [
-                f"- {it.item_type}: {it.title} ({it.module_name})" for it in all_items[:80]
-            ]
-            brief_prompt = (
-                f"Project: {project.name}\n"
-                f"Analyzed commit: {run.commit_sha}\n"
-                "Extracted knowledge inventory:\n" + "\n".join(brief_lines)
+            evidences = (
+                (
+                    await db.execute(
+                        select(KnowledgeEvidence).where(KnowledgeEvidence.project_id == project.id)
+                    )
+                )
+                .scalars()
+                .all()
             )
-            brief_schema, brief_res = await complete_structured_with_repair(
-                llm,
-                system_prompt=PROJECT_BRIEF_SYSTEM,
-                user_prompt=brief_prompt,
-                schema=ProjectBriefSchema,
-                tier="strong",
+            ev_by_item: dict[Any, list[KnowledgeEvidence]] = {}
+            for ev in evidences:
+                ev_by_item.setdefault(ev.knowledge_item_id, []).append(ev)
+
+            plain_summary, summary_results = await generate_plain_language_summary(
+                llm=llm,
+                project_name=project.name,
+                commit_sha=run.commit_sha or "",
+                items=list(all_items),
+                ev_by_item=ev_by_item,
+                src_by_path=src_by_path,
             )
-            await record_llm_usage(
-                db,
-                organization_id=project.organization_id,
-                project_id=project.id,
-                user_id=run.trigger_user_id,
-                operation="project_brief",
-                prompt_version=PROMPT_VERSION,
-                result=brief_res,
-            )
+            for sres in summary_results:
+                await record_llm_usage(
+                    db,
+                    organization_id=project.organization_id,
+                    project_id=project.id,
+                    user_id=run.trigger_user_id,
+                    operation="plain_language_summary",
+                    prompt_version=PROMPT_VERSION,
+                    result=sres,
+                )
 
             langs = sorted({f.language for f in src_files})
             frameworks = sorted({f.framework for f in src_files if f.framework})
+            purpose_text = " ".join(stmt.text for stmt in plain_summary.overview[:2]) or (
+                f"Plain-language summary of verified behavior for {project.name}."
+            )
             project.brief_json = {
-                **brief_schema.model_dump(),
+                "purpose": purpose_text,
+                "major_capabilities": [c.text for c in plain_summary.capabilities],
+                "key_workflows": [s.text for s in plain_summary.main_process],
+                "plain_summary": plain_summary.model_dump(),
                 "technical_snapshot": {
                     "languages": langs,
                     "frameworks": frameworks,
@@ -816,9 +942,12 @@ async def run_ingestion_pipeline(
                     "has_fallback_files": any(f.is_fallback_parsed for f in src_files),
                 },
             }
-            stages["llm_enrichment"].detail_message = f"Extracted {len(all_items)} knowledge items."
+            stages["plain_language_summary"].detail_message = (
+                f"Verified {len(plain_summary.overview)} overview sentences and "
+                f"{len(plain_summary.roles)} role profiles."
+            )
 
-        await execute_stage("llm_enrichment", _stage_enrichment)
+        await execute_stage("plain_language_summary", _stage_plain_summary)
 
         async def _stage_embed() -> None:
             chunks = (

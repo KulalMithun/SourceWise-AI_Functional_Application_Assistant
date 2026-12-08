@@ -1,5 +1,6 @@
 """Safe shallow repository cloning with disabled hooks, symlinks off, and cleanup."""
 
+import hashlib
 import os
 import shutil
 import stat
@@ -69,6 +70,22 @@ def _resolve_fixture_dir(fixture_name: str) -> Path:
     )
 
 
+def _compute_fixture_commit_sha(repo_dir: Path) -> str:
+    """Compute a stable 40-char lowercase hex commit-like digest for a local fixture tree."""
+    hasher = hashlib.sha256()
+    for path in sorted(repo_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(repo_dir).as_posix()
+        if "/__pycache__/" in f"/{rel}/" or rel.endswith(".pyc"):
+            continue
+        hasher.update(rel.encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(path.read_bytes())
+        hasher.update(b"\0")
+    return hasher.hexdigest()[:40]
+
+
 @contextmanager
 def clone_repository_safely(
     *,
@@ -87,7 +104,7 @@ def clone_repository_safely(
             fixture_name = validated_url.removeprefix("fixture://").strip("/")
             src_dir = _resolve_fixture_dir(fixture_name)
             shutil.copytree(src_dir, repo_dir, symlinks=False)
-            commit_sha = "fixture0001"
+            commit_sha = _compute_fixture_commit_sha(repo_dir)
             is_empty = not any(p.is_file() for p in repo_dir.rglob("*"))
             yield ClonedWorkspace(root_dir=repo_dir, commit_sha=commit_sha, is_empty=is_empty)
             return

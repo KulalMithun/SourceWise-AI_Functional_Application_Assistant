@@ -53,11 +53,13 @@ async def test_full_ingestion_pipeline_and_graph_inspection(
 
     finished = await run_ingestion_pipeline(db_session, run_id=run.id, settings=test_settings)
     assert finished.status == "completed"
-    assert finished.commit_sha == "fixture0001"
+    assert finished.commit_sha is not None
+    assert len(finished.commit_sha) == 40
+    assert finished.commit_sha != "fixture0001"
 
     await db_session.refresh(project)
     assert project.status == "ready"
-    assert project.analyzed_commit_sha == "fixture0001"
+    assert project.analyzed_commit_sha == finished.commit_sha
     assert project.module_count >= 4
     assert project.rule_count >= 1
     assert project.brief_json is not None
@@ -72,7 +74,7 @@ async def test_full_ingestion_pipeline_and_graph_inspection(
         .scalars()
         .all()
     )
-    assert len(stages) == 8
+    assert len(stages) == 9
     assert all(s.status == "completed" for s in stages)
 
     source_files = (

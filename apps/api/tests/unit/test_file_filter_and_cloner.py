@@ -29,7 +29,7 @@ def test_file_filter_skips_noise_binaries_and_secrets(
     summary = filter_repository_files(tmp_path, test_settings)
     paths = [f.relative_path for f in summary.files]
     assert paths == ["src/orders/service.py"]
-    assert summary.files[0].module_name == "orders"
+    assert summary.files[0].module_name == "Sales Orders"
     assert "sk-ant-api03" not in summary.files[0].content
     assert summary.files[0].redacted_secret_count >= 1
 
@@ -43,7 +43,9 @@ def test_clone_fixture_repository_cleans_up_temp_dir(test_settings: Settings) ->
         settings=test_settings,
     ) as ws:
         cloned_root = ws.root_dir
-        assert ws.commit_sha == "fixture0001"
+        assert len(ws.commit_sha) == 40
+        assert all(ch in "0123456789abcdef" for ch in ws.commit_sha)
+        assert ws.commit_sha != "fixture0001"
         assert ws.is_empty is False
         assert (cloned_root / "backend" / "sales" / "order_service.py").exists()
 

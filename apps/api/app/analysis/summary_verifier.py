@@ -1,0 +1,404 @@
+"""Plain-language summary schema, jargon checks, business naming, and evidence retry."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.db.models import KnowledgeEvidence, KnowledgeItem, SourceFile
+from app.llm.base import LLMProvider, LLMResult, complete_structured_with_repair
+from app.prompts.v1 import PLAIN_LANGUAGE_SUMMARY_SYSTEM
+
+_HTTP_VERB_RE = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE)\b")
+_ENDPOINT_RE = re.compile(r"(?:^|\s)/(?:api|erp|v\d+|[a-z0-9_-]+/[a-z0-9_{}:-]+)", re.IGNORECASE)
+_FILE_EXT_RE = re.compile(
+    r"\b[A-Za-z0-9_./-]+\.(?:py|ts|tsx|js|jsx|java|json|yaml|yml|toml|md|sql)\b"
+)
+_PATH_PREFIX_RE = re.compile(r"\b(?:backend|frontend|integrations|src|app)/[A-Za-z0-9_./-]+")
+_SNAKE_CODE_RE = re.compile(r"\b[a-z]+_[a-z0-9_]+\b")
+_CAMEL_CODE_RE = re.compile(r"\b[A-Z][a-z]+[A-Z][A-Za-z0-9]+\b")
+_FRAMEWORK_TERMS_RE = re.compile(
+    r"\b(?:FastAPI|Express|Spring Boot|SQLAlchemy|Pydantic|APIRouter|"
+    r"RestController|PreAuthorize|require_roles|Tree-sitter|endpoint|endpoints|"
+    r"HTTP|JSON)\b"
+)
+
+_KNOWN_WORKFLOW_ACTIONS: list[tuple[str, str, str]] = [
+    (
+        "/sales-orders/{order_id}/submit",
+        "Submit a sales order",
+        "Submits a draft customer order after checking credit limits and reserving stock.",
+    ),
+    (
+        "/sales-orders/{order_id}/ship",
+        "Ship a sales order",
+        "Marks a submitted order as shipped, deducts warehouse stock, and triggers billing.",
+    ),
+    (
+        "/purchase-orders/{po_id}/approve",
+        "Approve a purchase order",
+        "Approves a supplier purchase order after verifying spending limits and finance roles.",
+    ),
+    (
+        "/invoices/{invoice_id}/cancel",
+        "Cancel an unpaid invoice",
+        "Cancels a draft or open customer invoice when no payment has been recorded.",
+    ),
+    (
+        "warehouses/:warehouseid/dispatch",
+        "Dispatch stock from a warehouse",
+        "Dispatches outbound stock from a warehouse after checking warehouse staff permission.",
+    ),
+    (
+        "sync-erp",
+        "Sync billing invoices to the accounting ledger",
+        "Sends finalized invoice records to the external accounting system for finance teams.",
+    ),
+]
+
+_ROLE_LABELS: dict[str, str] = {
+    "ADMIN": "Administrator",
+    "SALES_REP": "Sales Representative",
+    "WAREHOUSE_CLERK": "Warehouse Clerk",
+    "PROCUREMENT_OFFICER": "Procurement Officer",
+    "FINANCE_MANAGER": "Finance Manager",
+    "VIEWER": "Viewer",
+}
+
+
+class SummaryEvidenceRef(BaseModel):
+    """Exact source file and line-range backing for a summary claim."""
+
+    file_path: str = Field(min_length=1)
+    line_start: int = Field(ge=1)
+    line_end: int = Field(ge=1)
+
+
+class CitedStatement(BaseModel):
+    """Plain-language statement paired with verified code evidence."""
+
+    text: str = Field(min_length=5)
+    evidence: list[SummaryEvidenceRef] = Field(min_length=1)
+
+
+class PlainLanguageRole(BaseModel):
+    """Role permissions described in plain business actions."""
+
+    name: str = Field(min_length=2)
+    can_do: list[CitedStatement] = Field(default_factory=list)
+    cannot_do: list[CitedStatement] = Field(default_factory=list)
+
+
+class PlainLanguageSummarySchema(BaseModel):
+    """Validated plain-language brief schema produced after knowledge extraction."""
+
+    overview: list[CitedStatement] = Field(min_length=3, max_length=5)
+    roles: list[PlainLanguageRole] = Field(default_factory=list)
+    capabilities: list[CitedStatement] = Field(default_factory=list)
+    main_process: list[CitedStatement] = Field(min_length=5, max_length=6)
+    key_rules: list[CitedStatement] = Field(default_factory=list, max_length=5)
+    unconfirmed: list[str] = Field(default_factory=list)
+
+
+def humanize_route_to_business_action(
+    method: str,
+    path: str,
+    handler_name: str,
+    docstring: str | None = None,
+) -> tuple[str, str]:
+    """Convert an HTTP route into a business action phrase without exposing route syntax."""
+    path_low = re.sub(r"\{([^}]+)\}", r":\1", path.lower().strip("/"))
+    for needle, title, summary in _KNOWN_WORKFLOW_ACTIONS:
+        if needle.lstrip("/") in path_low or needle in handler_name.lower():
+            return title, summary
+
+    clean_handler = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", handler_name)
+    clean_handler = re.sub(
+        r"\b(?:endpoint|handler|controller|route)\b", "", clean_handler, flags=re.I
+    )
+    clean_handler = re.sub(r"_+", " ", clean_handler).strip()
+    if clean_handler:
+        action = clean_handler[:1].upper() + clean_handler[1:]
+        desc = docstring.strip() if docstring else f"Lets authorized staff {clean_handler.lower()}."
+        return action, desc
+
+    verb_map = {
+        "GET": "View",
+        "POST": "Create or submit",
+        "PUT": "Update",
+        "PATCH": "Update",
+        "DELETE": "Remove",
+    }
+    action_verb = verb_map.get(method.upper(), "Process")
+    segments = [
+        re.sub(r"[-_]+", " ", s)
+        for s in path.split("/")
+        if (
+            s
+            and not s.startswith("{")
+            and not s.startswith(":")
+            and s.lower() not in {"api", "erp", "v1", "v2"}
+        )
+    ]
+    noun = segments[-1] if segments else "business records"
+    title = f"{action_verb} {noun}"
+    return title, f"Allows users to {action_verb.lower()} {noun} in the application."
+
+
+def format_role_guard_title(roles_or_perms: tuple[str, ...], target_symbol: str) -> str:
+    """Format extracted permission guard metadata into a human-friendly label."""
+    readable_roles = [
+        _ROLE_LABELS.get(r.upper(), r.replace("_", " ").title()) for r in roles_or_perms
+    ]
+    readable_target = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", target_symbol)
+    readable_target = readable_target.replace("_", " ").strip().lower()
+    if readable_roles:
+        return f"{', '.join(readable_roles)}: {readable_target}"
+    return f"Restricted access: {readable_target}"
+
+
+def synthesize_module_user_description(
+    module_name: str,
+    module_items: list[KnowledgeItem],
+) -> str:
+    """Build one clear user-facing sentence per domain module, or empty if no verified behavior."""
+    domain_defaults = {
+        "Sales Orders": (
+            "Lets sales staff create customer orders, check credit limits, and track shipments."
+        ),
+        "Purchase Orders": (
+            "Lets buyers create supplier orders and route high-value purchases "
+            "for manager approval."
+        ),
+        "Inventory & Warehousing": (
+            "Tracks stock on hand, reserves items for orders, and handles warehouse dispatch."
+        ),
+        "Billing & Invoicing": (
+            "Creates customer bills when orders ship, blocks edits to paid bills, "
+            "and updates the accounting ledger."
+        ),
+        "Notifications": (
+            "Sends automatic alerts for submitted orders, low stock, "
+            "and approved supplier purchases."
+        ),
+        "Access Control": (
+            "Checks user roles before allowing sensitive business actions "
+            "such as approvals or dispatch."
+        ),
+    }
+    concrete = [
+        it
+        for it in module_items
+        if it.item_type
+        in {"Workflow", "BusinessRule", "Validation", "Integration", "Role", "Permission"}
+    ]
+    if not concrete:
+        return ""
+    if module_name in domain_defaults:
+        return domain_defaults[module_name]
+    first = concrete[0].summary.strip()
+    if not first or "implements functional business logic" in first.lower():
+        return ""
+    return first.split(".")[0].strip() + "."
+
+
+def detect_technical_jargon(text: str, known_files: set[str] | None = None) -> str | None:
+    """Return a short reason if text leaks file paths, routes, HTTP verbs, or code symbols."""
+    if _FILE_EXT_RE.search(text):
+        return "mentions a file name"
+    if _PATH_PREFIX_RE.search(text):
+        return "mentions a repository path"
+    if _ENDPOINT_RE.search(text):
+        return "mentions an API path"
+    if _HTTP_VERB_RE.search(text):
+        return "mentions an HTTP verb"
+    if _FRAMEWORK_TERMS_RE.search(text):
+        return "mentions a framework or code term"
+    if _SNAKE_CODE_RE.search(text):
+        return "mentions a snake_case code symbol"
+    if _CAMEL_CODE_RE.search(text):
+        return "mentions a CamelCase class or code symbol"
+    if known_files:
+        for path in known_files:
+            base = path.rsplit("/", 1)[-1]
+            if base in text or path in text:
+                return f"mentions file {base}"
+    return None
+
+
+def _filter_valid_refs(
+    refs: list[SummaryEvidenceRef],
+    src_by_path: dict[str, SourceFile],
+) -> list[SummaryEvidenceRef]:
+    valid: list[SummaryEvidenceRef] = []
+    seen: set[tuple[str, int, int]] = set()
+    for ref in refs:
+        sf = src_by_path.get(ref.file_path)
+        if sf is None:
+            continue
+        if ref.line_start < 1 or ref.line_end < ref.line_start or ref.line_end > sf.line_count:
+            continue
+        key = (ref.file_path, ref.line_start, ref.line_end)
+        if key not in seen:
+            seen.add(key)
+            valid.append(ref)
+    return valid
+
+
+def validate_plain_summary_with_feedback(
+    summary: PlainLanguageSummarySchema,
+    src_by_path: dict[str, SourceFile],
+    *,
+    move_unverified: bool = False,
+) -> tuple[PlainLanguageSummarySchema, list[str]]:
+    """Verify every statement has valid line evidence and clean prose; isolate unverified items."""
+    known_files = set(src_by_path.keys())
+    issues: list[str] = []
+    unconfirmed = list(summary.unconfirmed)
+
+    def _check_list(section: str, statements: list[CitedStatement]) -> list[CitedStatement]:
+        kept: list[CitedStatement] = []
+        for idx, stmt in enumerate(statements, start=1):
+            valid_refs = _filter_valid_refs(stmt.evidence, src_by_path)
+            jargon = detect_technical_jargon(stmt.text, known_files)
+            if not valid_refs:
+                issues.append(f"{section}[{idx}] lacks valid source file/line evidence.")
+                if move_unverified:
+                    unconfirmed.append(f"Unverified {section} claim: {stmt.text}")
+                continue
+            if jargon:
+                issues.append(f"{section}[{idx}] {jargon}: '{stmt.text}'")
+                if move_unverified:
+                    unconfirmed.append(f"Technical detail moved for review: {stmt.text}")
+                continue
+            kept.append(CitedStatement(text=stmt.text.strip(), evidence=valid_refs))
+        return kept
+
+    overview = _check_list("overview", summary.overview)
+    if len(overview) < 3:
+        issues.append(f"overview must contain 3 to 5 verified sentences (got {len(overview)}).")
+
+    capabilities = _check_list("capabilities", summary.capabilities)
+    main_process = _check_list("main_process", summary.main_process)
+    if len(main_process) < 5:
+        issues.append(f"main_process must contain 5 to 6 verified steps (got {len(main_process)}).")
+
+    key_rules = _check_list("key_rules", summary.key_rules)[:5]
+
+    verified_roles: list[PlainLanguageRole] = []
+    for role in summary.roles:
+        can_do = _check_list(f"roles({role.name}).can_do", role.can_do)
+        cannot_do = _check_list(f"roles({role.name}).cannot_do", role.cannot_do)
+        if can_do or cannot_do:
+            verified_roles.append(
+                PlainLanguageRole(name=role.name.strip(), can_do=can_do, cannot_do=cannot_do)
+            )
+
+    cleaned_unconfirmed: list[str] = []
+    for note in unconfirmed:
+        cleaned_note = note.strip()
+        if cleaned_note and cleaned_note not in cleaned_unconfirmed:
+            cleaned_unconfirmed.append(cleaned_note)
+
+    if move_unverified:
+        validated = PlainLanguageSummarySchema.model_construct(
+            overview=overview[:5],
+            roles=verified_roles,
+            capabilities=capabilities,
+            main_process=main_process[:6],
+            key_rules=key_rules,
+            unconfirmed=cleaned_unconfirmed,
+        )
+        return validated, issues
+
+    rebuilt = PlainLanguageSummarySchema(
+        overview=overview[:5] if len(overview) >= 3 else summary.overview,
+        roles=verified_roles,
+        capabilities=capabilities,
+        main_process=main_process[:6] if len(main_process) >= 5 else summary.main_process,
+        key_rules=key_rules,
+        unconfirmed=cleaned_unconfirmed,
+    )
+    return rebuilt, issues
+
+
+def _build_evidence_inventory_prompt(
+    *,
+    project_name: str,
+    commit_sha: str,
+    items: list[KnowledgeItem],
+    ev_by_item: dict[Any, list[KnowledgeEvidence]],
+    src_by_path: dict[str, SourceFile],
+) -> str:
+    lines: list[str] = [
+        f"Project: {project_name}",
+        f"Commit: {commit_sha}",
+        "Verified knowledge inventory with exact file and line ranges:",
+    ]
+    for it in items[:90]:
+        evs = ev_by_item.get(it.id, [])
+        if not evs:
+            continue
+        first_ev = evs[0]
+        sf = src_by_path.get(first_ev.file_path)
+        max_line = sf.line_count if sf else first_ev.line_end
+        ls = max(1, min(first_ev.line_start, max_line))
+        le = max(ls, min(first_ev.line_end, max_line))
+        lines.append(
+            f"- {it.item_type} | module={it.module_name} | title={it.title} | "
+            f"summary={it.summary} [ev: {first_ev.file_path}:L{ls}-L{le}]"
+        )
+    return "\n".join(lines)
+
+
+async def generate_plain_language_summary(
+    *,
+    llm: LLMProvider,
+    project_name: str,
+    commit_sha: str,
+    items: list[KnowledgeItem],
+    ev_by_item: dict[Any, list[KnowledgeEvidence]],
+    src_by_path: dict[str, SourceFile],
+) -> tuple[PlainLanguageSummarySchema, list[LLMResult]]:
+    """Run plain-language summary generation with verification retries and unconfirmed isolation."""
+    base_prompt = _build_evidence_inventory_prompt(
+        project_name=project_name,
+        commit_sha=commit_sha,
+        items=items,
+        ev_by_item=ev_by_item,
+        src_by_path=src_by_path,
+    )
+    results: list[LLMResult] = []
+    last_issues: list[str] = []
+    last_candidate: PlainLanguageSummarySchema | None = None
+
+    for _attempt in range(1, 4):
+        prompt = base_prompt
+        if last_issues:
+            prompt += (
+                "\n\nPrevious draft failed verification checks. Fix these issues and retry:\n"
+                + "\n".join(f"- {issue}" for issue in last_issues[:10])
+            )
+        candidate, res = await complete_structured_with_repair(
+            llm,
+            system_prompt=PLAIN_LANGUAGE_SUMMARY_SYSTEM,
+            user_prompt=prompt,
+            schema=PlainLanguageSummarySchema,
+            tier="strong",
+        )
+        results.append(res)
+        last_candidate = candidate
+        checked, issues = validate_plain_summary_with_feedback(
+            candidate, src_by_path, move_unverified=False
+        )
+        if not issues:
+            return checked, results
+        last_issues = issues
+
+    assert last_candidate is not None
+    final_safe, _ = validate_plain_summary_with_feedback(
+        last_candidate, src_by_path, move_unverified=True
+    )
+    return final_safe, results

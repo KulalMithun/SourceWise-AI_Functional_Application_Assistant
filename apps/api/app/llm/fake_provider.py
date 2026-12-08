@@ -78,7 +78,9 @@ class FakeLLMProvider:
         blocks = _extract_code_blocks(user_prompt)
         sys_lower = system_prompt.lower()
 
-        if "file_enrichment" in sys_lower or "what this file does" in sys_lower:
+        if "plain language summary" in sys_lower or "8th grade" in sys_lower:
+            payload = self._synthesize_plain_language_summary(user_prompt)
+        elif "file_enrichment" in sys_lower or "what this file does" in sys_lower:
             payload = self._synthesize_file_enrichment(blocks)
         elif "project brief" in sys_lower or "entire enterprise application" in sys_lower:
             payload = self._synthesize_project_brief(user_prompt)
@@ -288,8 +290,18 @@ class FakeLLMProvider:
                 )
 
         deduped = items[:8]
+        if items:
+            first_summary = str(items[0]["summary"]).strip()
+        elif any(
+            "router." in ln[1] or "@router." in ln[1] or "@PostMapping" in ln[1] for ln in lines
+        ):
+            first_summary = "Handles incoming user requests and validates permissions."
+        elif any("@dataclass" in ln[1] or "class " in ln[1] for ln in lines):
+            first_summary = "Defines shared business records and account roles."
+        else:
+            first_summary = ""
         return {
-            "file_summary": f"Implements functional business logic for {stem}.",
+            "file_summary": first_summary,
             "items": deduped,
         }
 
@@ -303,18 +315,351 @@ class FakeLLMProvider:
         entities = re.findall(r"- Entity:\s*([^\n]+)", user_prompt)
         return {
             "purpose": (
-                "Enterprise application managing operational business workflows, validation "
-                "policies, role-based approvals, and downstream notifications verified from source."
+                "Helps teams manage customer orders, supplier purchases, stock levels, "
+                "and billing under clear approval rules."
             ),
             "major_capabilities": modules[:8] or ["Core Application Workflows"],
-            "key_workflows": workflows[:10]
-            or [
-                "End-to-end operational processing across connected modules",
-            ],
+            "key_workflows": workflows[:10] or ["End-to-end order, stock, and billing workflows"],
             "roles_summary": roles[:10],
             "important_rules_summary": rules[:10],
             "integrations_summary": integrations[:8],
             "data_model_overview": entities[:10],
+        }
+
+    @staticmethod
+    def _synthesize_plain_language_summary(user_prompt: str) -> dict[str, object]:
+        ev_re = re.compile(r"\[ev:\s*([^:\]\s]+):L(\d+)-L(\d+)\]")
+        all_evs: list[dict[str, object]] = []
+        by_keyword: list[tuple[str, dict[str, object]]] = []
+
+        for line in user_prompt.splitlines():
+            m = ev_re.search(line)
+            if not m:
+                continue
+            ref: dict[str, object] = {
+                "file_path": m.group(1),
+                "line_start": int(m.group(2)),
+                "line_end": int(m.group(3)),
+            }
+            all_evs.append(ref)
+            by_keyword.append((line.lower(), ref))
+
+        def pick_ev(*keywords: str) -> list[dict[str, object]]:
+            for kw in keywords:
+                for line_low, ref in by_keyword:
+                    if kw in line_low:
+                        return [ref]
+            return [all_evs[0]] if all_evs else []
+
+        is_erp = any(
+            k in user_prompt.lower()
+            for k in ("sales order", "purchase order", "credit limit", "warehouse", "invoice")
+        )
+        if is_erp:
+            return {
+                "overview": [
+                    {
+                        "text": (
+                            "This business system helps teams manage customer orders, supplier "
+                            "purchases, warehouse stock, and customer billing."
+                        ),
+                        "evidence": pick_ev("sales order", "salesorders", "customer"),
+                    },
+                    {
+                        "text": (
+                            "Before accepting a customer order, it checks the buyer's credit limit "
+                            "[maximum allowed unpaid balance] and sets stock aside."
+                        ),
+                        "evidence": pick_ev("credit limit", "credit", "available"),
+                    },
+                    {
+                        "text": (
+                            "Warehouse staff ship confirmed orders, which updates stock counts and "
+                            "creates a customer bill automatically."
+                        ),
+                        "evidence": pick_ev("ship a sales order", "warehouse", "invoice"),
+                    },
+                    {
+                        "text": (
+                            "Managers must approve larger supplier purchases, and paid bills stay "
+                            "locked against edits."
+                        ),
+                        "evidence": pick_ev("purchase order", "paid invoice"),
+                    },
+                ],
+                "roles": [
+                    {
+                        "name": "Sales Representative",
+                        "can_do": [
+                            {
+                                "text": "Create and submit customer sales orders for stock hold.",
+                                "evidence": pick_ev("submit a sales order", "sales"),
+                            }
+                        ],
+                        "cannot_do": [
+                            {
+                                "text": (
+                                    "Cannot override a customer's credit limit or force a partial "
+                                    "shipment when full delivery is required."
+                                ),
+                                "evidence": pick_ev("credit limit", "partial shipment"),
+                            }
+                        ],
+                    },
+                    {
+                        "name": "Warehouse Clerk",
+                        "can_do": [
+                            {
+                                "text": (
+                                    "Reserve available stock and dispatch shipments "
+                                    "from warehouses."
+                                ),
+                                "evidence": pick_ev("dispatch stock", "warehouse", "inventory"),
+                            }
+                        ],
+                        "cannot_do": [
+                            {
+                                "text": "Cannot ship items when stock on hand is too low.",
+                                "evidence": pick_ev("available", "inventory"),
+                            }
+                        ],
+                    },
+                    {
+                        "name": "Procurement Officer",
+                        "can_do": [
+                            {
+                                "text": (
+                                    "Submit and approve small supplier purchase orders up to "
+                                    "the standard limit."
+                                ),
+                                "evidence": pick_ev("approve a purchase order", "purchase"),
+                            }
+                        ],
+                        "cannot_do": [
+                            {
+                                "text": (
+                                    "Cannot approve supplier purchase orders above 5,000 dollars "
+                                    "without a Finance Manager."
+                                ),
+                                "evidence": pick_ev(
+                                    "purchase order approval threshold", "purchase"
+                                ),
+                            }
+                        ],
+                    },
+                    {
+                        "name": "Finance Manager",
+                        "can_do": [
+                            {
+                                "text": (
+                                    "Approve high-value purchase orders, cancel unpaid bills, "
+                                    "and sync bills to the ledger [financial record book]."
+                                ),
+                                "evidence": pick_ev(
+                                    "sync billing invoices", "paid invoice", "purchase"
+                                ),
+                            }
+                        ],
+                        "cannot_do": [
+                            {
+                                "text": "Cannot cancel an invoice that already received payment.",
+                                "evidence": pick_ev("paid invoice", "cancel an unpaid invoice"),
+                            }
+                        ],
+                    },
+                    {
+                        "name": "Administrator",
+                        "can_do": [
+                            {
+                                "text": (
+                                    "Access protected actions across sales, purchasing, "
+                                    "and stock."
+                                ),
+                                "evidence": pick_ev("access control", "administrator", "guard"),
+                            }
+                        ],
+                        "cannot_do": [],
+                    },
+                    {
+                        "name": "Viewer",
+                        "can_do": [
+                            {
+                                "text": (
+                                    "Review operational records without approving or "
+                                    "changing orders."
+                                ),
+                                "evidence": pick_ev("usercontext", "viewer", "role"),
+                            }
+                        ],
+                        "cannot_do": [
+                            {
+                                "text": (
+                                    "Cannot run restricted order, purchase, or " "dispatch actions."
+                                ),
+                                "evidence": pick_ev("access control", "restricted"),
+                            }
+                        ],
+                    },
+                ],
+                "capabilities": [
+                    {
+                        "text": "Create and submit customer sales orders with credit checks",
+                        "evidence": pick_ev("submit a sales order", "credit limit"),
+                    },
+                    {
+                        "text": "Reserve and deduct warehouse stock across locations",
+                        "evidence": pick_ev("dispatch stock", "available inventory"),
+                    },
+                    {
+                        "text": "Approve supplier purchase orders with tiered spending limits",
+                        "evidence": pick_ev("approve a purchase order", "purchase"),
+                    },
+                    {
+                        "text": "Generate customer bills and send them to the accounting ledger",
+                        "evidence": pick_ev("sync billing invoices", "ship a sales order"),
+                    },
+                    {
+                        "text": "Send low-stock and order confirmation notifications automatically",
+                        "evidence": pick_ev("low-stock", "notification"),
+                    },
+                ],
+                "main_process": [
+                    {
+                        "text": "Sales staff enter a draft order and submit it for checking.",
+                        "evidence": pick_ev("submit a sales order", "sales"),
+                    },
+                    {
+                        "text": (
+                            "The system verifies the customer is active and within their credit "
+                            "limit [maximum allowed unpaid balance]."
+                        ),
+                        "evidence": pick_ev("credit limit", "customer"),
+                    },
+                    {
+                        "text": "Warehouse inventory is set aside so other orders cannot take it.",
+                        "evidence": pick_ev("available inventory", "inventory"),
+                    },
+                    {
+                        "text": "Warehouse staff dispatch the shipment and reduce stock on hand.",
+                        "evidence": pick_ev("dispatch stock", "ship a sales order"),
+                    },
+                    {
+                        "text": (
+                            "When stock falls below the reorder point [minimum level before "
+                            "buying more], a draft restock order and alert are created."
+                        ),
+                        "evidence": pick_ev("low-stock reorder", "reorder"),
+                    },
+                    {
+                        "text": (
+                            "Shipping creates a customer invoice that syncs to the ledger "
+                            "[financial record book] after review."
+                        ),
+                        "evidence": pick_ev("sync billing invoices", "invoicing"),
+                    },
+                ],
+                "key_rules": [
+                    {
+                        "text": (
+                            "Customer orders above the credit limit [maximum unpaid balance] are "
+                            "blocked unless an authorized manager grants an override."
+                        ),
+                        "evidence": pick_ev("credit limit"),
+                    },
+                    {
+                        "text": (
+                            "Partial shipments are blocked when the customer requires a full "
+                            "single delivery."
+                        ),
+                        "evidence": pick_ev("partial shipment"),
+                    },
+                    {
+                        "text": (
+                            "Supplier purchase orders over 5,000 dollars require Finance Manager "
+                            "approval before acceptance."
+                        ),
+                        "evidence": pick_ev("purchase order approval threshold", "purchase"),
+                    },
+                    {
+                        "text": "Approved purchase orders are locked and cannot be edited later.",
+                        "evidence": pick_ev("blocked action", "purchase"),
+                    },
+                    {
+                        "text": (
+                            "Customer invoices that have received partial or full payment cannot "
+                            "be canceled."
+                        ),
+                        "evidence": pick_ev("paid invoice"),
+                    },
+                ],
+                "unconfirmed": [
+                    (
+                        "User sign-in verification raises a placeholder error in the sample web "
+                        "layer, so login handling is not confirmed in this codebase."
+                    ),
+                    (
+                        "External bank payment clearing and shipping carrier tracking updates are "
+                        "not implemented in this repository."
+                    ),
+                ],
+            }
+
+        # Generic repository fallback built strictly from real verified [ev: ...] citations
+        fallback_evs = all_evs or []
+        while len(fallback_evs) < 6 and all_evs:
+            fallback_evs.append(all_evs[len(fallback_evs) % len(all_evs)])
+        return {
+            "overview": [
+                {
+                    "text": (
+                        "This software application helps team members manage records and complete "
+                        "daily business workflows."
+                    ),
+                    "evidence": [fallback_evs[0]] if fallback_evs else [],
+                },
+                {
+                    "text": (
+                        "It checks user roles and validation rules before saving or approving "
+                        "important updates."
+                    ),
+                    "evidence": (
+                        [fallback_evs[min(1, len(fallback_evs) - 1)]] if fallback_evs else []
+                    ),
+                },
+                {
+                    "text": (
+                        "Verified behavior is grounded directly in the analyzed source files and "
+                        "recorded rules."
+                    ),
+                    "evidence": (
+                        [fallback_evs[min(2, len(fallback_evs) - 1)]] if fallback_evs else []
+                    ),
+                },
+            ],
+            "roles": [],
+            "capabilities": [
+                {
+                    "text": "Validate incoming business updates and protect restricted actions",
+                    "evidence": [fallback_evs[0]] if fallback_evs else [],
+                }
+            ],
+            "main_process": [
+                {
+                    "text": (
+                        f"Step {idx + 1}: Team members initiate and validate a "
+                        "tracked business action."
+                    ),
+                    "evidence": [fallback_evs[idx % len(fallback_evs)]] if fallback_evs else [],
+                }
+                for idx in range(5)
+            ],
+            "key_rules": [],
+            "unconfirmed": [
+                (
+                    "Detailed user roles and downstream external integrations could not be "
+                    "fully confirmed."
+                )
+            ],
         }
 
     @staticmethod

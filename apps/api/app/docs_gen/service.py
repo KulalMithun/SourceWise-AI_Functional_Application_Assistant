@@ -71,17 +71,25 @@ async def build_structured_document(
 
     brief = project.brief_json or {}
     sections: list[DocSection] = []
+    raw_plain = brief.get("plain_summary")
+    plain_summary = raw_plain if isinstance(raw_plain, dict) else None
+    overview_items = (plain_summary or {}).get("overview") or []
+    overview_text = " ".join(
+        str(item.get("text", "")).strip()
+        for item in overview_items
+        if isinstance(item, dict) and str(item.get("text", "")).strip()
+    ) or str(
+        brief.get(
+            "purpose",
+            f"Functional documentation for {project.name} from repo analysis.",
+        )
+    )
 
     sections.append(
         DocSection(
             heading="Executive Functional Summary",
             paragraphs=[
-                str(
-                    brief.get(
-                        "purpose",
-                        f"Functional documentation for {project.name} from repo analysis.",
-                    )
-                ),
+                overview_text,
                 f"Request scope: {prompt}",
             ],
             bullets=[str(c) for c in brief.get("major_capabilities", [])[:8]],

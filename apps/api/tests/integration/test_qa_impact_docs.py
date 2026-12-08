@@ -94,7 +94,9 @@ async def test_qa_impact_knowledge_and_doc_download(
     # 1. Project brief & knowledge explorer
     brief = await client.get(f"/api/v1/projects/{project.id}/brief")
     assert brief.status_code == 200
-    assert brief.json()["analyzed_commit_sha"] == "fixture0001"
+    commit_sha = brief.json()["analyzed_commit_sha"]
+    assert isinstance(commit_sha, str) and len(commit_sha) == 40
+    assert commit_sha != "fixture0001"
     assert len(brief.json()["modules"]) >= 4
 
     knowledge = await client.get(f"/api/v1/projects/{project.id}/knowledge?item_type=BusinessRule")
@@ -244,7 +246,7 @@ async def test_qa_impact_knowledge_and_doc_download(
         parsed_docx = DocxDocument(io.BytesIO(docx_dl.content))
         doc_text = "\n".join(p.text for p in parsed_docx.paragraphs)
         assert "Table of Contents" in doc_text
-        assert "fixture0001" in doc_text
+        assert commit_sha in doc_text
 
         pdf_dl = await client.get(
             f"/api/v1/projects/{project.id}/documents/{doc_id}/download?format=pdf"

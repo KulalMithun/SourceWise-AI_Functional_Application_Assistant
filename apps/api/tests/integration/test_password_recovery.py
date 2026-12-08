@@ -203,10 +203,7 @@ async def test_full_password_reset_revokes_all_sessions_unlocks_and_enforces_sin
     assert new_login.status_code == 200
 
     async with factory() as db:
-        actions = {
-            row.action
-            for row in (await db.execute(select(AuditLog))).scalars().all()
-        }
+        actions = {row.action for row in (await db.execute(select(AuditLog))).scalars().all()}
         assert "auth.password_reset_requested" in actions
         assert "auth.password_reset_completed" in actions
 

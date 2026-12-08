@@ -24,6 +24,15 @@ class HealthResponse(BaseModel):
     checks: dict[str, str] = Field(default_factory=dict)
 
 
+class VersionResponse(BaseModel):
+    """Non-sensitive build, revision, and schema migration metadata."""
+
+    app_version: str
+    git_commit: str
+    build_date: str
+    schema_revision: str | None = None
+
+
 # --- Auth & Users ---
 
 

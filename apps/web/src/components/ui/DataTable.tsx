@@ -81,17 +81,40 @@ export function DataTable<T>({
             }}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="h-9 w-full rounded-control border border-border bg-surface pl-8 pr-3 text-[13px] text-text placeholder:text-text-muted"
+            className="min-h-[44px] w-full rounded-control border border-border bg-surface pl-8 pr-3 text-[16px] text-text placeholder:text-text-muted md:h-9 md:min-h-0 md:text-[13px]"
           />
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-panel border border-border bg-surface">
+      <div className="space-y-2.5 md:hidden">
+        {visible.map((row) => (
+          <div
+            key={rowKey(row)}
+            className="space-y-2 rounded-panel border border-border bg-surface p-3.5"
+          >
+            {columns.map((col) => (
+              <div key={col.key} className="space-y-0.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                  {col.header}
+                </p>
+                <div className="text-[13px] text-text">{col.render(row)}</div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-panel border border-border bg-surface md:block">
         <table className="w-full border-collapse text-left text-[13px]">
           <thead className="sticky top-0 bg-surface-subtle text-[12px] font-semibold text-text-secondary">
             <tr>
-              {columns.map((col) => (
-                <th key={col.key} className="border-b border-border px-3 py-2.5">
+              {columns.map((col, idx) => (
+                <th
+                  key={col.key}
+                  className={`border-b border-border px-3 py-2.5 ${
+                    idx === 0 ? "sticky left-0 z-10 bg-surface-subtle" : ""
+                  }`}
+                >
                   {col.sortValue ? (
                     <button
                       type="button"
@@ -117,8 +140,13 @@ export function DataTable<T>({
           <tbody className="divide-y divide-border">
             {visible.map((row) => (
               <tr key={rowKey(row)} className="hover:bg-surface-subtle/60">
-                {columns.map((col) => (
-                  <td key={col.key} className="px-3 py-2.5 align-top text-text">
+                {columns.map((col, idx) => (
+                  <td
+                    key={col.key}
+                    className={`px-3 py-2.5 align-top text-text ${
+                      idx === 0 ? "sticky left-0 bg-surface" : ""
+                    }`}
+                  >
                     {col.render(row)}
                   </td>
                 ))}

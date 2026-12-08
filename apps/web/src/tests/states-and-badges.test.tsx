@@ -81,6 +81,6 @@ describe("UI State & Semantic Components", () => {
       target: { value: "purchase" },
     });
     expect(screen.queryByText("Sales Order Rule")).not.toBeInTheDocument();
-    expect(screen.getByText("Purchase Approval Rule")).toBeInTheDocument();
+    expect(screen.getAllByText("Purchase Approval Rule").length).toBeGreaterThanOrEqual(1);
   });
 });

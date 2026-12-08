@@ -166,7 +166,7 @@ export default function ProjectsPage() {
                         setProvider(e.target.value as "github" | "gitlab");
                         setValidated(null);
                       }}
-                      className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
+                      className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
                     >
                       <option value="github">GitHub</option>
                       <option value="gitlab">GitLab (SaaS or Self-Managed)</option>
@@ -183,7 +183,7 @@ export default function ProjectsPage() {
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Northstar ERP"
-                      className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
+                      className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
                     />
                   </div>
                 </div>
@@ -201,7 +201,7 @@ export default function ProjectsPage() {
                       setValidated(null);
                     }}
                     placeholder="https://github.com/org/enterprise-erp"
-                    className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
+                    className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
                   />
                 </div>
 
@@ -216,7 +216,7 @@ export default function ProjectsPage() {
                       value={gitlabBaseUrl}
                       onChange={(e) => setGitlabBaseUrl(e.target.value)}
                       placeholder="https://gitlab.company.com"
-                      className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
+                      className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
                     />
                   </div>
                 ) : null}
@@ -232,7 +232,7 @@ export default function ProjectsPage() {
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
                       placeholder="main"
-                      className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
+                      className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
                     />
                   </div>
 
@@ -249,14 +249,15 @@ export default function ProjectsPage() {
                         setValidated(null);
                       }}
                       placeholder="Encrypted at rest; never logged"
-                      className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
+                      className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-2">
+                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 pt-2">
                   <Button
                     variant="secondary"
+                    className="w-full sm:w-auto"
                     disabled={!repoUrl.trim() || validateMutation.isPending}
                     onClick={() => validateMutation.mutate()}
                   >
@@ -264,6 +265,7 @@ export default function ProjectsPage() {
                   </Button>
                   <Button
                     variant="primary"
+                    className="w-full sm:w-auto"
                     disabled={!validated || !name.trim() || createMutation.isPending}
                     onClick={() => createMutation.mutate()}
                   >
@@ -271,7 +273,11 @@ export default function ProjectsPage() {
                       ? "Starting ingestion..."
                       : "Connect & Start Ingestion"}
                   </Button>
-                  <Button variant="ghost" onClick={() => setWizardOpen(false)}>
+                  <Button
+                    variant="ghost"
+                    className="w-full sm:w-auto"
+                    onClick={() => setWizardOpen(false)}
+                  >
                     Cancel
                   </Button>
                 </div>

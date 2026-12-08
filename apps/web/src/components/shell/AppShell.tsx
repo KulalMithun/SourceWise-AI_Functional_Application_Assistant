@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -38,12 +38,18 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const { data: projectsData } = useQuery({
     queryKey: ["projects-nav"],
     queryFn: () => apiRequest<Paginated<ProjectItem>>("/projects?limit=50"),
     enabled: Boolean(user),
   });
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -53,8 +59,27 @@ export function AppShell({
 
   useEffect(() => {
     if (!mobileOpen) return;
+    const container = drawerRef.current;
+    const focusables = container?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    const first = focusables?.[0];
+    const last = focusables?.[focusables.length - 1];
+    first?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileOpen(false);
+      if (e.key === "Escape") {
+        setMobileOpen(false);
+        menuBtnRef.current?.focus();
+      } else if (e.key === "Tab" && first && last) {
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -62,7 +87,7 @@ export function AppShell({
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-bg text-[13px] text-text-secondary">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-bg text-[13px] text-text-secondary">
         Verifying session...
       </div>
     );
@@ -210,7 +235,7 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-bg text-text">
+    <div className="flex min-h-[100dvh] bg-bg text-text">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-accent-solid focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-white"
@@ -231,22 +256,44 @@ export function AppShell({
           aria-modal="true"
           aria-label="Navigation drawer"
         >
-          <div className="w-64 border-r border-border bg-surface">{sidebarContent}</div>
+          <div
+            ref={drawerRef}
+            className="w-72 max-w-[85vw] overflow-y-auto border-r border-border bg-surface pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]"
+          >
+            <div className="flex items-center justify-end border-b border-border px-3 py-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  menuBtnRef.current?.focus();
+                }}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-border text-text-secondary hover:text-text"
+                aria-label="Close navigation menu"
+              >
+                <X className="h-4 w-4" strokeWidth={1.5} />
+              </button>
+            </div>
+            {sidebarContent}
+          </div>
           <div
             className="flex-1 bg-black/40"
-            onClick={() => setMobileOpen(false)}
+            onClick={() => {
+              setMobileOpen(false);
+              menuBtnRef.current?.focus();
+            }}
             aria-hidden="true"
           />
         </div>
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-3 border-b border-border bg-surface px-4">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex min-h-12 items-center justify-between gap-2 border-b border-border bg-surface px-3 pt-[env(safe-area-inset-top)] sm:px-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
+              ref={menuBtnRef}
               type="button"
               onClick={() => setMobileOpen((o) => !o)}
-              className="rounded-control border border-border p-1.5 text-text-secondary lg:hidden"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-border text-text-secondary lg:hidden"
               aria-label="Toggle navigation menu"
               aria-expanded={mobileOpen}
             >
@@ -266,7 +313,7 @@ export function AppShell({
                   onChange={(e) => {
                     if (e.target.value) router.push(`/projects/${e.target.value}`);
                   }}
-                  className="h-8 max-w-[220px] rounded-control border border-border bg-surface px-2.5 text-[13px] text-text"
+                  className="min-h-[44px] sm:min-h-[32px] max-w-[165px] sm:max-w-[220px] rounded-control border border-border bg-surface px-2.5 text-[16px] sm:text-[13px] text-text"
                 >
                   <option value="" disabled>
                     Select a project...
@@ -286,7 +333,7 @@ export function AppShell({
             <button
               type="button"
               onClick={toggleTheme}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-control border border-border bg-surface text-text-secondary hover:bg-surface-subtle hover:text-text"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-border bg-surface text-text-secondary hover:bg-surface-subtle hover:text-text sm:h-8 sm:w-8"
               aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             >
               {theme === "dark" ? (
@@ -301,7 +348,7 @@ export function AppShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6"
+          className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6"
         >
           {children}
         </main>

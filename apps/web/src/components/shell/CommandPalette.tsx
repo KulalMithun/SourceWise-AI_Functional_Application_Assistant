@@ -103,14 +103,14 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-20"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-0 pt-[env(safe-area-inset-top)] sm:p-4 sm:pt-20"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onClick={() => setOpen(false)}
     >
       <div
-        className="w-full max-w-lg rounded-panel border border-border bg-surface shadow-lg"
+        className="flex h-[100dvh] w-full flex-col bg-surface sm:h-auto sm:max-w-lg sm:rounded-panel sm:border sm:border-border sm:shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
@@ -122,8 +122,15 @@ export function CommandPalette({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to screen..."
             aria-label="Jump to screen"
-            className="w-full bg-transparent text-[14px] text-text outline-none placeholder:text-text-muted"
+            className="min-h-[44px] w-full bg-transparent text-[16px] text-text outline-none placeholder:text-text-muted sm:min-h-0 sm:text-[14px]"
           />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="inline-flex min-h-[44px] items-center rounded-control border border-border px-2.5 text-[13px] text-text-secondary sm:hidden"
+          >
+            Close
+          </button>
         </div>
         <ul className="max-h-72 overflow-y-auto p-1.5">
           {filtered.length === 0 ? (

@@ -35,6 +35,7 @@ export function ShikiCodeViewer({
 }) {
   const { theme } = useTheme();
   const [tokenLines, setTokenLines] = useState<ThemedToken[][] | null>(null);
+  const [wrapLines, setWrapLines] = useState(false);
   const highlightRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -65,19 +66,29 @@ export function ShikiCodeViewer({
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-panel border border-border bg-surface">
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-subtle px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-subtle px-3 py-2">
         <span className="truncate font-mono text-[12px] text-text">{filePath}</span>
-        {permalinkUrl ? (
-          <a
-            href={permalinkUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent hover:underline"
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setWrapLines((w) => !w)}
+            aria-pressed={wrapLines}
+            className="inline-flex min-h-[44px] items-center rounded-control border border-border bg-surface px-2.5 text-[12px] font-medium text-text-secondary hover:text-text sm:min-h-[28px]"
           >
-            Source permalink
-            <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.5} />
-          </a>
-        ) : null}
+            {wrapLines ? "Wrap: On" : "Wrap: Off"}
+          </button>
+          {permalinkUrl ? (
+            <a
+              href={permalinkUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-[12px] font-medium text-accent hover:underline sm:min-h-0"
+            >
+              Source permalink
+              <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </a>
+          ) : null}
+        </div>
       </div>
 
       <div
@@ -107,7 +118,12 @@ export function ShikiCodeViewer({
               <span className="w-10 shrink-0 select-none pr-3 text-right text-text-muted tabular-nums">
                 {lineNo}
               </span>
-              <span className="whitespace-pre text-text">
+              <span
+                className={cn(
+                  "text-text",
+                  wrapLines ? "whitespace-pre-wrap break-all" : "whitespace-pre"
+                )}
+              >
                 {tokens
                   ? tokens.map((tok, tidx) => (
                       <span key={tidx} style={{ color: tok.color }}>

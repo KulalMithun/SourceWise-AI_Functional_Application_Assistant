@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, HelpCircle, Plus, Send, ThumbsDown, ThumbsUp } from "lucide-react";
+import { AlertTriangle, HelpCircle, Plus, Send, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { API_BASE_URL, ApiProblemError, apiRequest, getCookieValue } from "@/lib/api-client";
 import { AppShell } from "@/components/shell/AppShell";
 import { MermaidDiagram } from "@/components/evidence/MermaidDiagram";
@@ -77,6 +77,16 @@ export default function ProjectQAPage() {
     lineEnd: number;
     permalinkUrl?: string | null;
   } | null>(null);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileSheetOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileSheetOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileSheetOpen]);
 
   useEffect(() => {
     const f = searchParams.get("file");
@@ -394,15 +404,16 @@ export default function ProjectQAPage() {
                                   <button
                                     key={`${cit.file_path}-${i}`}
                                     type="button"
-                                    onClick={() =>
+                                    onClick={() => {
                                       setSelectedCitation({
                                         filePath: cit.file_path,
                                         lineStart: cit.line_start,
                                         lineEnd: cit.line_end,
                                         permalinkUrl: cit.permalink_url,
-                                      })
-                                    }
-                                    className="inline-flex items-center rounded-control border border-border bg-surface-subtle px-2 py-1 font-mono text-[11px] text-accent hover:border-accent"
+                                      });
+                                      setMobileSheetOpen(true);
+                                    }}
+                                    className="inline-flex min-h-[44px] sm:min-h-0 items-center rounded-control border border-border bg-surface-subtle px-2.5 py-1 font-mono text-[11px] text-accent hover:border-accent"
                                   >
                                     {cit.file_path}:L{cit.line_start}
                                     {cit.line_end !== cit.line_start ? `-${cit.line_end}` : ""}
@@ -463,7 +474,10 @@ export default function ProjectQAPage() {
               </div>
             ) : null}
 
-            <form onSubmit={handleAsk} className="flex gap-2">
+            <form
+              onSubmit={handleAsk}
+              className="sticky bottom-0 z-20 flex gap-2 bg-bg/95 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+            >
               <label htmlFor="qa-question-input" className="sr-only">
                 Ask a functional question
               </label>
@@ -472,9 +486,10 @@ export default function ProjectQAPage() {
                 type="text"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
+                onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
                 disabled={streamingText !== null}
                 placeholder="Ask about a workflow, rule, permission, or support issue..."
-                className="h-10 flex-1 rounded-control border border-border bg-surface px-3 text-[14px] text-text placeholder:text-text-muted"
+                className="min-h-[44px] flex-1 rounded-control border border-border bg-surface px-3 text-[16px] text-text placeholder:text-text-muted md:h-10 md:min-h-0 md:text-[14px]"
               />
               <Button
                 type="submit"
@@ -487,8 +502,7 @@ export default function ProjectQAPage() {
             </form>
           </div>
 
-          {/* Right: Evidence Panel with Shiki code viewer */}
-          <div className="h-[600px] lg:sticky lg:top-16 lg:col-span-5">
+          <div className="hidden h-[600px] lg:sticky lg:top-16 lg:col-span-5 lg:block">
             {!selectedCitation ? (
               <Panel className="flex h-full items-center justify-center p-6 text-center">
                 <div>
@@ -524,6 +538,60 @@ export default function ProjectQAPage() {
             ) : null}
           </div>
         </div>
+
+        {mobileSheetOpen && selectedCitation ? (
+          <div
+            className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40 lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Evidence code viewer sheet"
+            onClick={() => setMobileSheetOpen(false)}
+          >
+            <div
+              className="flex h-[82dvh] flex-col rounded-t-panel border-t border-border bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="truncate font-mono text-[12px] font-semibold text-text">
+                  Evidence: {selectedCitation.filePath}:L{selectedCitation.lineStart}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen(false)}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-control border border-border px-3 text-[13px] font-medium text-text"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.5} />
+                  Close
+                </button>
+              </div>
+              <div className="min-h-0 flex-1">
+                {fileQuery.isLoading ? (
+                  <LoadingSkeleton rows={4} />
+                ) : fileQuery.error ? (
+                  <ErrorState
+                    detail={
+                      fileQuery.error instanceof ApiProblemError
+                        ? fileQuery.error.detail
+                        : "Unable to load source file."
+                    }
+                    requestId={
+                      fileQuery.error instanceof ApiProblemError ? fileQuery.error.requestId : null
+                    }
+                  />
+                ) : fileQuery.data ? (
+                  <ShikiCodeViewer
+                    filePath={fileQuery.data.path}
+                    language={fileQuery.data.language}
+                    content={fileQuery.data.content}
+                    highlightStart={selectedCitation.lineStart}
+                    highlightEnd={selectedCitation.lineEnd}
+                    permalinkUrl={selectedCitation.permalinkUrl}
+                  />
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     </AppShell>
   );

@@ -13,8 +13,8 @@ const VARIANT_CLASSES: Record<Variant, string> = {
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
-  sm: "h-8 px-3 text-[13px]",
-  md: "h-9 px-3.5 text-[14px]",
+  sm: "min-h-[44px] lg:min-h-[32px] [@media(pointer:coarse)]:min-h-[44px] px-3 text-[13px]",
+  md: "min-h-[44px] lg:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 text-[14px]",
 };
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {

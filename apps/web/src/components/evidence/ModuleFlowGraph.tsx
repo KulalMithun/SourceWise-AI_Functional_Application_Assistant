@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Background, Controls, type Edge, type Node, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
@@ -25,6 +25,13 @@ export function ModuleFlowGraph({
   nodes: GraphNodeDTO[];
   edges: GraphEdgeDTO[];
 }) {
+  const [mobileMode, setMobileMode] = useState<"list" | "graph">("list");
+
+  const labelById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of nodes) map.set(n.id, `${n.label} (${n.type})`);
+    return map;
+  }, [nodes]);
   const rfNodes = useMemo<Node[]>(() => {
     const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
     return nodes.map((n, idx) => ({
@@ -62,11 +69,69 @@ export function ModuleFlowGraph({
   );
 
   return (
-    <div className="h-[480px] w-full rounded-panel border border-border bg-bg">
-      <ReactFlow nodes={rfNodes} edges={rfEdges} fitView>
-        <Background />
-        <Controls />
-      </ReactFlow>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2 md:hidden">
+        <span className="text-[12px] font-medium text-text-secondary">
+          {nodes.length} nodes, {edges.length} edges
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMobileMode("list")}
+            aria-pressed={mobileMode === "list"}
+            className={`min-h-[44px] rounded-control border px-3 text-[13px] font-medium ${
+              mobileMode === "list"
+                ? "border-accent bg-accent-tint text-accent"
+                : "border-border bg-surface text-text-secondary"
+            }`}
+          >
+            List
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMode("graph")}
+            aria-pressed={mobileMode === "graph"}
+            className={`min-h-[44px] rounded-control border px-3 text-[13px] font-medium ${
+              mobileMode === "graph"
+                ? "border-accent bg-accent-tint text-accent"
+                : "border-border bg-surface text-text-secondary"
+            }`}
+          >
+            Interactive Graph
+          </button>
+        </div>
+      </div>
+
+      {mobileMode === "list" ? (
+        <ul className="divide-y divide-border rounded-panel border border-border bg-surface md:hidden">
+          {edges.map((e) => (
+            <li key={e.id} className="space-y-1 p-3 text-[13px]">
+              <p className="font-medium text-text">{labelById.get(e.source) || e.source}</p>
+              <p className="font-mono text-[11px] text-accent">{e.edge_type}</p>
+              <p className="text-text-secondary">{labelById.get(e.target) || e.target}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div
+        className={`h-[400px] md:h-[480px] w-full touch-none rounded-panel border border-border bg-bg ${
+          mobileMode === "list" ? "hidden md:block" : "block"
+        }`}
+      >
+        <ReactFlow
+          nodes={rfNodes}
+          edges={rfEdges}
+          fitView
+          minZoom={0.25}
+          panOnDrag
+          zoomOnPinch
+          zoomOnScroll
+        >
+          <Background />
+          <Controls />
+        </ReactFlow>
+      </div>
     </div>
   );
 }

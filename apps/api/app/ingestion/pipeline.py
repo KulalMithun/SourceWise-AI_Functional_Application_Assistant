@@ -706,9 +706,11 @@ async def run_ingestion_pipeline(
                 await _check_not_cancelled(db, run.id)
                 if sf.summary is not None and sf.path in cached_items_by_file:
                     for old_ki, old_ev in cached_items_by_file.get(sf.path, []):
-                        item_mod = old_ki.module_name
-                        if item_mod in {"backend", "api", "core", "utils", "common"}:
-                            item_mod = sf.module_name
+                        item_mod = (
+                            canonicalize_domain_module(sf.path, entities=[old_ki.title])
+                            or canonicalize_domain_module(old_ki.module_name)
+                            or sf.module_name
+                        )
                         restored = KnowledgeItem(
                             project_id=project.id,
                             item_type=old_ki.item_type,

@@ -171,7 +171,12 @@ async def search_knowledge_items(
     """Browse, search, and filter extracted functional knowledge items with evidence."""
     filters: list[Any] = [KnowledgeItem.project_id == project.id]
     if item_type:
-        filters.append(KnowledgeItem.item_type == item_type)
+        if item_type == "Role":
+            filters.append(KnowledgeItem.item_type.in_(["Role", "Permission"]))
+        elif item_type == "BusinessRule":
+            filters.append(KnowledgeItem.item_type.in_(["BusinessRule", "Validation"]))
+        else:
+            filters.append(KnowledgeItem.item_type == item_type)
     if module:
         filters.append(KnowledgeItem.module_name == module)
     if q:
@@ -287,10 +292,12 @@ async def get_module_dependency_graph(
             }
         )
 
-    files = (
+    module_names = (
         (
             await db.execute(
-                select(SourceFile.module_name).where(SourceFile.project_id == project.id).distinct()
+                select(KnowledgeItem.module_name)
+                .where(KnowledgeItem.project_id == project.id)
+                .distinct()
             )
         )
         .scalars()
@@ -300,5 +307,5 @@ async def get_module_dependency_graph(
     return {
         "nodes": list(nodes_map.values()),
         "edges": edge_list,
-        "modules": sorted(set(files)),
+        "modules": sorted({m for m in module_names if m}),
     }

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Lock } from "lucide-react";
 import { ApiProblemError, apiRequest, type UserSummary } from "@/lib/api-client";
@@ -28,6 +29,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [resetSuccess, setResetSuccess] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("reset") === "success") {
+      setResetSuccess(true);
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -75,6 +83,16 @@ export default function LoginPage() {
 
           <Panel className="p-6 shadow-elev-2">
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              {resetSuccess ? (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-control border border-success/30 bg-success-bg p-3 text-[13px] text-success"
+                >
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+                  <span>Password updated. Sign in with your new password.</span>
+                </div>
+              ) : null}
+
               {errorMsg ? (
                 <div
                   role="alert"
@@ -102,9 +120,20 @@ export default function LoginPage() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="login-password" className="block text-[13px] font-medium text-text">
-                  Password
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="login-password"
+                    className="block text-[13px] font-medium text-text"
+                  >
+                    Password
+                  </label>
+                  <Link
+                    href="/forgot-password"
+                    className="inline-flex min-h-[32px] items-center text-[12px] font-medium text-accent hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
                 <input
                   id="login-password"
                   type="password"

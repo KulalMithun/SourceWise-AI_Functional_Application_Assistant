@@ -55,6 +55,7 @@ export default function AdminPage() {
   const [selectedUserId, setSelectedUserId] = useState("");
   const [resetUserId, setResetUserId] = useState<string | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState("");
+  const [oneTimeResetUrl, setOneTimeResetUrl] = useState<string | null>(null);
   const [adminStatusMsg, setAdminStatusMsg] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -148,6 +149,33 @@ export default function AdminPage() {
     onError: (err) => {
       setAdminStatusMsg(null);
       setFormError(err instanceof ApiProblemError ? err.detail : "Failed to reset password.");
+    },
+  });
+
+  const issueResetLinkMutation = useMutation({
+    mutationFn: (userId: string) =>
+      apiRequest<{
+        user_id: string;
+        emailed: boolean;
+        expires_at: string;
+        reset_url?: string | null;
+      }>(`/admin/users/${userId}/reset-link`, {
+        method: "POST",
+        body: JSON.stringify({ send_email: true }),
+      }),
+    onSuccess: (res) => {
+      setFormError(null);
+      setOneTimeResetUrl(res.reset_url || null);
+      setAdminStatusMsg(
+        res.emailed
+          ? "Password reset email sent."
+          : "One-time password reset link generated (copy below)."
+      );
+    },
+    onError: (err) => {
+      setAdminStatusMsg(null);
+      setOneTimeResetUrl(null);
+      setFormError(err instanceof ApiProblemError ? err.detail : "Failed to create reset link.");
     },
   });
 
@@ -322,9 +350,26 @@ export default function AdminPage() {
                 </p>
               ) : null}
               {adminStatusMsg ? (
-                <p role="status" className="text-[13px] text-success">
-                  {adminStatusMsg}
-                </p>
+                <div
+                  role="status"
+                  className="space-y-2 rounded-control border border-success/30 bg-success-bg/60 p-3 text-[13px] text-success"
+                >
+                  <p>{adminStatusMsg}</p>
+                  {oneTimeResetUrl ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="break-all rounded bg-surface px-2 py-1 font-mono text-[12px] text-text">
+                        {oneTimeResetUrl}
+                      </code>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void navigator.clipboard?.writeText(oneTimeResetUrl)}
+                      >
+                        Copy link
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
 
               {usersQuery.isLoading ? (
@@ -381,74 +426,91 @@ export default function AdminPage() {
                     {
                       key: "actions",
                       header: "Actions",
-                      render: (u) => (
-                        <div className="flex flex-wrap items-center gap-1.5 opacity-100 transition-opacity duration-[var(--motion-fast)] lg:opacity-75 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
-                          <Button
-                            size="sm"
-                            variant={u.is_active ? "danger" : "secondary"}
-                            disabled={u.id === user?.id || toggleUserActiveMutation.isPending}
-                            onClick={() =>
-                              toggleUserActiveMutation.mutate({
-                                userId: u.id,
-                                isActive: !u.is_active,
-                              })
-                            }
-                          >
-                            {u.is_active ? "Deactivate" : "Activate"}
-                          </Button>
-                          {resetUserId === u.id ? (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                resetUserPasswordMutation.mutate({
-                                  userId: u.id,
-                                  newPassword: resetPasswordVal,
-                                });
-                              }}
-                              className="flex items-center gap-1"
-                            >
-                              <input
-                                type="password"
-                                required
-                                value={resetPasswordVal}
-                                onChange={(e) => setResetPasswordVal(e.target.value)}
-                                placeholder="New password"
-                                aria-label={`New password for ${u.email}`}
-                                className="h-8 w-32 rounded-control border border-border bg-surface px-2 text-[12px]"
-                              />
-                              <Button
-                                type="submit"
-                                size="sm"
-                                variant="primary"
-                                disabled={resetUserPasswordMutation.isPending}
-                              >
-                                Save
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => {
-                                  setResetUserId(null);
-                                  setResetPasswordVal("");
-                                }}
-                              >
-                                Cancel
-                              </Button>
-                            </form>
-                          ) : (
+                      render: (u) => {
+                        const isDemo = u.email.toLowerCase() === "demo.pm@sourcewise.dev";
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 opacity-100 transition-opacity duration-[var(--motion-fast)] lg:opacity-75 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
                             <Button
                               size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                setResetUserId(u.id);
-                                setResetPasswordVal("");
-                              }}
+                              variant={u.is_active ? "danger" : "secondary"}
+                              disabled={
+                                u.id === user?.id || isDemo || toggleUserActiveMutation.isPending
+                              }
+                              onClick={() =>
+                                toggleUserActiveMutation.mutate({
+                                  userId: u.id,
+                                  isActive: !u.is_active,
+                                })
+                              }
                             >
-                              Reset password
+                              {u.is_active ? "Deactivate" : "Activate"}
                             </Button>
-                          )}
-                        </div>
-                      ),
+                            {isDemo ? (
+                              <Badge tone="neutral">Demo locked</Badge>
+                            ) : resetUserId === u.id ? (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  resetUserPasswordMutation.mutate({
+                                    userId: u.id,
+                                    newPassword: resetPasswordVal,
+                                  });
+                                }}
+                                className="flex items-center gap-1"
+                              >
+                                <input
+                                  type="password"
+                                  required
+                                  value={resetPasswordVal}
+                                  onChange={(e) => setResetPasswordVal(e.target.value)}
+                                  placeholder="New password"
+                                  aria-label={`New password for ${u.email}`}
+                                  className="h-8 w-32 rounded-control border border-border bg-surface px-2 text-[12px]"
+                                />
+                                <Button
+                                  type="submit"
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={resetUserPasswordMutation.isPending}
+                                >
+                                  Save
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setResetUserId(null);
+                                    setResetPasswordVal("");
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                              </form>
+                            ) : (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={!u.is_active || issueResetLinkMutation.isPending}
+                                  onClick={() => issueResetLinkMutation.mutate(u.id)}
+                                >
+                                  Send reset link
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setResetUserId(u.id);
+                                    setResetPasswordVal("");
+                                  }}
+                                >
+                                  Set password
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        );
+                      },
                     },
                   ]}
                 />

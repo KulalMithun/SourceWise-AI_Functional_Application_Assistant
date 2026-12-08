@@ -4,6 +4,12 @@ import { expect, test, type Page } from "@playwright/test";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 async function expectZeroAxeViolations(page: Page) {
+  await page.evaluate(async () => {
+    const anims = document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+  });
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
 }
@@ -100,6 +106,23 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     expect(parseFloat(duration)).toBeLessThanOrEqual(0.01);
   });
 
+  test("forgot and reset password pages pass accessibility, overflow, and token strip checks", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await expect(page.getByRole("link", { name: "Forgot password?" })).toBeVisible();
+    await page.getByRole("link", { name: "Forgot password?" }).click();
+    await expect(page).toHaveURL(/\/forgot-password/);
+    await expectNoHorizontalScroll(page);
+    await expectZeroAxeViolations(page);
+
+    await page.goto("/reset-password?token=invalid_test_token_value_123456");
+    await expect(page).toHaveURL(/\/reset-password$/);
+    await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await expectZeroAxeViolations(page);
+  });
+
   test("full PM/Admin workflow, mobile sheet, and soft-keyboard chat overlap check", async ({
     page,
   }, testInfo) => {
@@ -121,7 +144,7 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     await page.getByRole("button", { name: "Connect & Start Ingestion" }).click();
 
     await expect(page).toHaveURL(/\/ingestion/);
-    await expect(page.getByText("completed").first()).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText("8/8 stages (100%)")).toBeVisible({ timeout: 30000 });
     await expectNoHorizontalScroll(page);
 
     if (testInfo.project.name === "desktop-chrome") {
@@ -168,6 +191,55 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
       await expect(page.getByRole("link", { name: "PDF" }).first()).toBeVisible();
       await expectNoHorizontalScroll(page);
       await expectZeroAxeViolations(page);
+    }
+
+    if (testInfo.project.name === "desktop-chrome") {
+      // Live email recovery loop via Mailpit API when Compose stack is running
+      const mailpitUrl = process.env.MAILPIT_API_URL || "http://localhost:8025";
+      const adminResetEmail = `e2e-recovery-${Date.now()}@sourcewise.dev`;
+      await page.goto("/admin");
+      await page.getByLabel("New user email").fill(adminResetEmail);
+      await page.getByLabel("New user full name").fill("E2E Recovery");
+      await page.getByLabel("New user password").fill("InitialE2ePass1!");
+      await page.getByRole("button", { name: "Create User" }).click();
+      await expect(page.getByText(adminResetEmail).last()).toBeVisible({ timeout: 10000 });
+
+      await page.goto("/forgot-password");
+      await page.getByLabel("Work email").fill(adminResetEmail);
+      await page.getByRole("button", { name: "Send reset link" }).click();
+      await expect(
+        page.getByText(
+          "If an account exists for that email address, we have sent a password reset link."
+        )
+      ).toBeVisible();
+
+      const msgResp = await page.request.get(`${mailpitUrl}/api/v1/messages?limit=5`);
+      expect(msgResp.ok()).toBe(true);
+      const msgJson = (await msgResp.json()) as {
+        messages: Array<{ ID: string; To: Array<{ Address: string }> }>;
+      };
+      const match = msgJson.messages.find((m) =>
+        m.To.some((to) => to.Address.toLowerCase() === adminResetEmail)
+      );
+      expect(match).toBeDefined();
+      if (match) {
+        const detailResp = await page.request.get(`${mailpitUrl}/api/v1/message/${match.ID}`);
+        const detail = (await detailResp.json()) as { Text: string };
+        const tokenMatch = detail.Text.match(/\/reset-password\?token=([A-Za-z0-9\-_]+)/);
+        expect(tokenMatch).not.toBeNull();
+        if (tokenMatch) {
+          await page.goto(`/reset-password?token=${tokenMatch[1]}`);
+          await page.getByLabel("New password", { exact: true }).fill("RecoveredPass1!");
+          await page.getByLabel("Confirm new password").fill("RecoveredPass1!");
+          await page.getByRole("button", { name: "Update password" }).click();
+          await expect(page).toHaveURL(/\/login\?reset=success/);
+
+          await page.getByLabel("Work email").fill(adminResetEmail);
+          await page.getByLabel("Password").fill("RecoveredPass1!");
+          await page.getByRole("button", { name: "Sign in" }).click();
+          await expect(page).toHaveURL(/\/projects/);
+        }
+      }
     }
   });
 });

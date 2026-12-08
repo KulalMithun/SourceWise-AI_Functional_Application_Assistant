@@ -195,9 +195,69 @@ export interface paths {
     put?: never;
     /**
      * Change Password
-     * @description Verify current password, enforce complexity policy, and update password hash.
+     * @description Verify current password, enforce policy, update password, and revoke other sessions.
      */
     post: operations["change_password_api_v1_auth_change_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/forgot-password": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Forgot Password
+     * @description Request a password reset email without revealing whether an account exists.
+     */
+    post: operations["forgot_password_api_v1_auth_forgot_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/reset-password/validate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Validate Reset Password Token
+     * @description Check whether a one-time password reset token is active and unconsumed.
+     */
+    post: operations["validate_reset_password_token_api_v1_auth_reset_password_validate_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/reset-password": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm Reset Password
+     * @description Validate token, update password, clear account lockout, revoke sessions, and consume token.
+     */
+    post: operations["confirm_reset_password_api_v1_auth_reset_password_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -262,6 +322,26 @@ export interface paths {
      * @description Reset a user's password and revoke all their active sessions.
      */
     post: operations["reset_user_password_api_v1_admin_users__user_id__reset_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/users/{user_id}/reset-link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create User Reset Link
+     * @description Generate a one-time password reset link and email it or return it once when needed.
+     */
+    post: operations["create_user_reset_link_api_v1_admin_users__user_id__reset_link_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -870,6 +950,31 @@ export interface components {
        */
       role: "admin" | "member" | "viewer";
     };
+    /** AdminResetLinkRequest */
+    AdminResetLinkRequest: {
+      /**
+       * Send Email
+       * @default true
+       */
+      send_email: boolean;
+    };
+    /** AdminResetLinkResponse */
+    AdminResetLinkResponse: {
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** Emailed */
+      emailed: boolean;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Reset Url */
+      reset_url?: string | null;
+    };
     /** AdminResetPasswordRequest */
     AdminResetPasswordRequest: {
       /** New Password */
@@ -950,6 +1055,19 @@ export interface components {
       rating: "up" | "down";
       /** Comment */
       comment?: string | null;
+    };
+    /** ForgotPasswordRequest */
+    ForgotPasswordRequest: {
+      /**
+       * Email
+       * Format: email
+       */
+      email: string;
+    };
+    /** ForgotPasswordResponse */
+    ForgotPasswordResponse: {
+      /** Message */
+      message: string;
     };
     /** GenerateDocumentRequest */
     GenerateDocumentRequest: {
@@ -1271,6 +1389,30 @@ export interface components {
       /** Message */
       message: string;
     };
+    /** ResetPasswordConfirmRequest */
+    ResetPasswordConfirmRequest: {
+      /** Token */
+      token: string;
+      /** New Password */
+      new_password: string;
+    };
+    /** ResetPasswordConfirmResponse */
+    ResetPasswordConfirmResponse: {
+      /** Message */
+      message: string;
+    };
+    /** ResetTokenValidateRequest */
+    ResetTokenValidateRequest: {
+      /** Token */
+      token: string;
+    };
+    /** ResetTokenValidateResponse */
+    ResetTokenValidateResponse: {
+      /** Valid */
+      valid: boolean;
+      /** Message */
+      message: string;
+    };
     /** SessionInfo */
     SessionInfo: {
       /**
@@ -1576,6 +1718,105 @@ export interface operations {
       };
     };
   };
+  forgot_password_api_v1_auth_forgot_password_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ForgotPasswordRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForgotPasswordResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  validate_reset_password_token_api_v1_auth_reset_password_validate_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResetTokenValidateRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ResetTokenValidateResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_reset_password_api_v1_auth_reset_password_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResetPasswordConfirmRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ResetPasswordConfirmResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   list_users_api_v1_admin_users_get: {
     parameters: {
       query?: {
@@ -1697,6 +1938,41 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_user_reset_link_api_v1_admin_users__user_id__reset_link_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminResetLinkRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminResetLinkResponse"];
+        };
       };
       /** @description Validation Error */
       422: {

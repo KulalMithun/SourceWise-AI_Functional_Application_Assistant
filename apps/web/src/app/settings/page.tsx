@@ -7,6 +7,7 @@ import { ApiProblemError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { formatRelativeTime } from "@/lib/utils";
 import { AppShell } from "@/components/shell/AppShell";
+import { evaluatePasswordRules, PasswordChecklist } from "@/components/auth/PasswordChecklist";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelHeader } from "@/components/ui/Card";
 
@@ -23,8 +24,12 @@ export default function SettingsPage() {
   const router = useRouter();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [pwMessage, setPwMessage] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
+
+  const policy = evaluatePasswordRules(newPassword, user?.email, confirmPassword);
+  const passwordBlocked = user?.role === "viewer" || user?.email === "demo.pm@sourcewise.dev";
 
   const sessionsQuery = useQuery({
     queryKey: ["my-sessions"],
@@ -38,10 +43,11 @@ export default function SettingsPage() {
         body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
       }),
     onSuccess: () => {
-      setPwMessage("Password updated.");
+      setPwMessage("Password updated and other active sessions signed out.");
       setPwError(null);
       setCurrentPassword("");
       setNewPassword("");
+      setConfirmPassword("");
     },
     onError: (err) => {
       setPwMessage(null);
@@ -70,55 +76,83 @@ export default function SettingsPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           <Panel>
             <PanelHeader title="Change Password" />
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                changePwMutation.mutate();
-              }}
-              className="space-y-3 p-4"
-            >
-              {pwError ? (
-                <p role="alert" className="text-[13px] text-danger">
-                  {pwError}
-                </p>
-              ) : null}
-              {pwMessage ? (
-                <p role="status" className="text-[13px] text-success">
-                  {pwMessage}
-                </p>
-              ) : null}
-              <div className="space-y-1">
-                <label htmlFor="cur-pw" className="block text-[13px] font-medium">
-                  Current password
-                </label>
-                <input
-                  id="cur-pw"
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
-                />
+            {passwordBlocked ? (
+              <div className="p-5 text-[13px] text-text-secondary">
+                Password updates are disabled for the seeded read-only demo account.
               </div>
-              <div className="space-y-1">
-                <label htmlFor="new-pw" className="block text-[13px] font-medium">
-                  New password (10+ chars, mixed case + digit/symbol)
-                </label>
-                <input
-                  id="new-pw"
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="h-9 w-full rounded-control border border-border bg-surface px-3 text-[13px]"
-                />
-              </div>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={user?.role === "viewer" || changePwMutation.isPending}
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!policy.allMet) {
+                    setPwError("Complete all password requirements before updating.");
+                    return;
+                  }
+                  changePwMutation.mutate();
+                }}
+                className="space-y-3 p-5"
               >
-                Update password
-              </Button>
-            </form>
+                {pwError ? (
+                  <p role="alert" className="text-[13px] text-danger">
+                    {pwError}
+                  </p>
+                ) : null}
+                {pwMessage ? (
+                  <p role="status" className="text-[13px] text-success">
+                    {pwMessage}
+                  </p>
+                ) : null}
+                <div className="space-y-1">
+                  <label htmlFor="cur-pw" className="block text-[13px] font-medium">
+                    Current password
+                  </label>
+                  <input
+                    id="cur-pw"
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[13px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="new-pw" className="block text-[13px] font-medium">
+                    New password
+                  </label>
+                  <input
+                    id="new-pw"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[13px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="confirm-pw" className="block text-[13px] font-medium">
+                    Confirm new password
+                  </label>
+                  <input
+                    id="confirm-pw"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] sm:text-[13px]"
+                  />
+                </div>
+                <PasswordChecklist
+                  password={newPassword}
+                  confirmPassword={confirmPassword}
+                  email={user?.email}
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={changePwMutation.isPending}
+                  disabled={!policy.allMet || changePwMutation.isPending}
+                >
+                  Update password
+                </Button>
+              </form>
+            )}
           </Panel>
 
           <Panel>

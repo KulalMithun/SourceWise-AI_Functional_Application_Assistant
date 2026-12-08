@@ -107,7 +107,7 @@ function EvidenceChips({ projectId, items }: { projectId: string; items: Evidenc
             key={`${ev.file_path}-${idx}`}
             href={`/projects/${projectId}/qa?file=${encodeURIComponent(ev.file_path)}&line=${ev.line_start}`}
             title={fullLabel}
-            className="inline-flex max-w-full items-center rounded-control border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-accent hover:underline"
+            className="inline-flex max-w-full items-center rounded-control border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-accent hover:underline"
           >
             <span className="truncate">{shortLabel}</span>
           </Link>
@@ -199,15 +199,18 @@ export default function ProjectBriefPage() {
               {/* 1. Plain-language summary at the top */}
               {plainSummary ? (
                 <section aria-label="Plain language summary" className="space-y-4">
-                  <Panel>
+                  <Panel className="border-accent/25 bg-accent-tint shadow-elev-2">
                     <PanelHeader
-                      title="Overview"
-                      description="What this application does for teams and managers, with source evidence on every claim."
+                      title="Functional Brief Overview"
+                      description="Plain-language executive summary of what this application does for business teams, backed by verified source lines."
+                      actions={<Badge tone="accent">Executive Brief</Badge>}
                     />
-                    <div className="divide-y divide-border">
+                    <div className="divide-y divide-border/70">
                       {plainSummary.overview.map((stmt, idx) => (
-                        <div key={idx} className="px-4 py-3">
-                          <p className="text-[14px] leading-relaxed text-text">{stmt.text}</p>
+                        <div key={idx} className="px-5 py-4">
+                          <p className="max-w-[74ch] text-[15.5px] leading-[1.65] text-text sm:text-[16px]">
+                            {stmt.text}
+                          </p>
                           <EvidenceChips projectId={projectId} items={stmt.evidence} />
                         </div>
                       ))}

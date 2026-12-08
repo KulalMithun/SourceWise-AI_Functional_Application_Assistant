@@ -103,7 +103,7 @@ export default function ProjectsPage() {
       apiRequest<{ id: string }>(`/projects/${projectId}/resync`, { method: "POST" }),
     onSuccess: (run, projectId) => {
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
-      router.push(`/projects/${projectId}/ingestion?run=${run.id}`);
+      router.push(`/projects/${projectId}/ingestion?run=${run.id}&redirect=brief`);
     },
   });
 

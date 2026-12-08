@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, RefreshCw, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle, FileText, RefreshCw, XCircle } from "lucide-react";
 import { API_BASE_URL, ApiProblemError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { formatRelativeTime, shortSha } from "@/lib/utils";
@@ -49,23 +50,40 @@ function formatElapsed(startIso?: string | null, endIso?: string | null): string
 
 export default function ProjectIngestionPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const projectId = params.id;
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
   const [liveRun, setLiveRun] = useState<IngestionRunItem | null>(null);
+  const [resyncTriggered, setResyncTriggered] = useState(false);
 
   const runsQuery = useQuery({
     queryKey: ["ingestions", projectId],
     queryFn: () => apiRequest<IngestionRunItem[]>(`/projects/${projectId}/ingestions`),
+    refetchInterval: (query) => {
+      const first = query.state.data?.[0];
+      return first && ["queued", "running"].includes(first.status) ? 2000 : false;
+    },
   });
 
+  const shouldAutoRedirect = resyncTriggered || searchParams.get("redirect") === "brief";
   const activeRunId = searchParams.get("run") || runsQuery.data?.[0]?.id || null;
   const activeRun =
     liveRun && liveRun.id === activeRunId
       ? liveRun
       : runsQuery.data?.find((r) => r.id === activeRunId) || null;
+
+  useEffect(() => {
+    if (!shouldAutoRedirect || !activeRun || activeRun.status !== "completed") return;
+    const timer = window.setTimeout(() => {
+      void queryClient.invalidateQueries({ queryKey: ["project-brief", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["projects-nav"] });
+      router.push(`/projects/${projectId}`);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [shouldAutoRedirect, activeRun, projectId, router, queryClient]);
 
   useEffect(() => {
     if (!activeRunId) return;
@@ -124,6 +142,8 @@ export default function ProjectIngestionPage() {
       apiRequest<IngestionRunItem>(`/projects/${projectId}/resync`, { method: "POST" }),
     onSuccess: (created) => {
       setLiveRun(created);
+      setResyncTriggered(true);
+      router.replace(`/projects/${projectId}/ingestion?run=${created.id}&redirect=brief`);
       void queryClient.invalidateQueries({ queryKey: ["ingestions", projectId] });
     },
   });
@@ -313,9 +333,36 @@ export default function ProjectIngestionPage() {
                   })()}
                 </div>
               ) : null}
+
+              {shouldAutoRedirect && activeRun.status === "completed" ? (
+                <div
+                  role="status"
+                  className="flex items-center justify-between gap-2 rounded-control border border-success/30 bg-success-bg px-3 py-2 text-[13px] font-medium text-success"
+                >
+                  <span>Analysis complete. Redirecting to the Functional Brief...</span>
+                </div>
+              ) : null}
             </div>
           </Panel>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-border bg-surface px-4 py-3 shadow-elev-1">
+          <div className="flex items-center gap-2.5 text-[13px] text-text-secondary">
+            <FileText className="h-4 w-4 shrink-0 text-accent" strokeWidth={1.75} />
+            <span>
+              {activeRun?.status === "completed"
+                ? "This ingestion run has finished. Open the Functional Brief to inspect the plain-language summary and evidence."
+                : "Jump to the Functional Brief view for the latest analyzed repository state."}
+            </span>
+          </div>
+          <Link
+            href={`/projects/${projectId}`}
+            className="inline-flex min-h-[44px] lg:min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 rounded-control bg-accent-solid px-4 text-[13px] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),var(--shadow-1)] transition-colors duration-[var(--motion-fast)] hover:bg-accent-solid-hover"
+          >
+            Open Functional Brief
+            <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
+          </Link>
+        </div>
       </div>
     </AppShell>
   );

@@ -453,12 +453,16 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
 
     await expect(page).toHaveURL(/\/ingestion/);
     await expect(page.getByText("9/9 stages (100%)")).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole("link", { name: /Open Functional Brief/ })).toBeVisible();
     await expectNoHorizontalScroll(page);
 
     if (testInfo.project.name === "desktop-chrome") {
-      await page.getByRole("link", { name: "Functional Brief" }).click();
+      // Trigger Re-sync and verify automatic redirect back to the Functional Brief once complete
+      await page.getByRole("button", { name: "Trigger Re-sync" }).click();
+      await expect(page).toHaveURL(/\/projects\/[^/]+$/, { timeout: 30000 });
       const summarySection = page.getByRole("region", { name: "Plain language summary" });
       await expect(summarySection).toBeVisible();
+      await expect(page.getByText("Functional Brief Overview")).toBeVisible();
       await expect(page.getByText("Roles & permissions").first()).toBeVisible();
       await expect(page.getByText("commit fixture")).toHaveCount(0);
       const detailsEl = page.locator("details", { hasText: "Details and evidence" });

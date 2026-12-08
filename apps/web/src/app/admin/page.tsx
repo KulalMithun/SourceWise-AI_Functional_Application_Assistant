@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import {
   ApiProblemError,
   apiRequest,
@@ -59,6 +60,8 @@ export default function AdminPage() {
   const [oneTimeResetUrl, setOneTimeResetUrl] = useState<string | null>(null);
   const [adminStatusMsg, setAdminStatusMsg] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [userSearchInput, setUserSearchInput] = useState("");
+  const [appliedUserSearch, setAppliedUserSearch] = useState("");
 
   const isAdmin = user?.role === "admin";
 
@@ -94,6 +97,13 @@ export default function AdminPage() {
       ),
     enabled: isAdmin && Boolean(selectedProjectId),
   });
+
+  const filteredUsers = useMemo(() => {
+    const allUsers = usersQuery.data?.items || [];
+    const q = appliedUserSearch.trim().toLowerCase();
+    if (!q) return allUsers;
+    return allUsers.filter((u) => `${u.full_name} ${u.email} ${u.role}`.toLowerCase().includes(q));
+  }, [usersQuery.data, appliedUserSearch]);
 
   const createUserMutation = useMutation({
     mutationFn: () =>
@@ -297,6 +307,7 @@ export default function AdminPage() {
             />
             <div className="space-y-4 p-4">
               <form
+                autoComplete="off"
                 onSubmit={(e) => {
                   e.preventDefault();
                   createUserMutation.mutate();
@@ -305,30 +316,36 @@ export default function AdminPage() {
               >
                 <input
                   type="email"
+                  name="sw_new_user_email"
+                  autoComplete="off"
                   required
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="email@company.com"
                   aria-label="New user email"
-                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
+                  className="h-10 rounded-control border border-border bg-surface px-2.5 text-[14px]"
                 />
                 <input
                   type="text"
+                  name="sw_new_user_full_name"
+                  autoComplete="off"
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Full name"
                   aria-label="New user full name"
-                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
+                  className="h-10 rounded-control border border-border bg-surface px-2.5 text-[14px]"
                 />
                 <input
                   type="password"
+                  name="sw_new_user_password"
+                  autoComplete="new-password"
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Temp password (10+ chars)"
                   aria-label="New user password"
-                  className="h-9 rounded-control border border-border bg-surface px-2.5 text-[13px]"
+                  className="h-10 rounded-control border border-border bg-surface px-2.5 text-[14px]"
                 />
                 <SelectMenu
                   ariaLabel="New user role"
@@ -387,134 +404,182 @@ export default function AdminPage() {
                   }
                 />
               ) : (
-                <DataTable
-                  rows={usersQuery.data?.items || []}
-                  rowKey={(u) => u.id}
-                  columns={[
-                    {
-                      key: "name",
-                      header: "User",
-                      sortValue: (u) => u.full_name,
-                      render: (u) => (
-                        <div>
-                          <p className="font-medium text-text">{u.full_name}</p>
-                          <p className="text-[12px] text-text-muted">{u.email}</p>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "role",
-                      header: "Role",
-                      sortValue: (u) => u.role,
-                      render: (u) => <Badge tone="neutral">{u.role}</Badge>,
-                    },
-                    {
-                      key: "status",
-                      header: "Status",
-                      render: (u) => (
-                        <StatusBadge status={u.is_active ? "active" : "deactivated"} />
-                      ),
-                    },
-                    {
-                      key: "last_login",
-                      header: "Last Login",
-                      render: (u) => (
-                        <span className="text-[12px] text-text-secondary">
-                          {formatRelativeTime(u.last_login_at)}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: "actions",
-                      header: "Actions",
-                      render: (u) => {
-                        const isDemo = u.email.toLowerCase() === "demo.pm@sourcewise.dev";
-                        return (
-                          <div className="flex flex-wrap items-center gap-1.5 opacity-100 transition-opacity duration-[var(--motion-fast)] lg:opacity-75 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
-                            <Button
-                              size="sm"
-                              variant={u.is_active ? "danger" : "secondary"}
-                              disabled={
-                                u.id === user?.id || isDemo || toggleUserActiveMutation.isPending
-                              }
-                              onClick={() =>
-                                toggleUserActiveMutation.mutate({
-                                  userId: u.id,
-                                  isActive: !u.is_active,
-                                })
-                              }
-                            >
-                              {u.is_active ? "Deactivate" : "Activate"}
-                            </Button>
-                            {isDemo ? (
-                              <Badge tone="neutral">Demo locked</Badge>
-                            ) : resetUserId === u.id ? (
-                              <form
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  resetUserPasswordMutation.mutate({
-                                    userId: u.id,
-                                    newPassword: resetPasswordVal,
-                                  });
-                                }}
-                                className="flex items-center gap-1"
-                              >
-                                <input
-                                  type="password"
-                                  required
-                                  value={resetPasswordVal}
-                                  onChange={(e) => setResetPasswordVal(e.target.value)}
-                                  placeholder="New password"
-                                  aria-label={`New password for ${u.email}`}
-                                  className="h-8 w-32 rounded-control border border-border bg-surface px-2 text-[12px]"
-                                />
-                                <Button
-                                  type="submit"
-                                  size="sm"
-                                  variant="primary"
-                                  disabled={resetUserPasswordMutation.isPending}
-                                >
-                                  Save
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setResetUserId(null);
-                                    setResetPasswordVal("");
-                                  }}
-                                >
-                                  Cancel
-                                </Button>
-                              </form>
-                            ) : (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={!u.is_active || issueResetLinkMutation.isPending}
-                                  onClick={() => issueResetLinkMutation.mutate(u.id)}
-                                >
-                                  Send reset link
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setResetUserId(u.id);
-                                    setResetPasswordVal("");
-                                  }}
-                                >
-                                  Set password
-                                </Button>
-                              </>
-                            )}
+                <div className="space-y-3">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setAppliedUserSearch(userSearchInput);
+                    }}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <div className="relative flex-1 min-w-[220px] max-w-sm">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-text-muted"
+                        strokeWidth={1.75}
+                      />
+                      <input
+                        type="search"
+                        value={userSearchInput}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setUserSearchInput(val);
+                          if (!val.trim()) setAppliedUserSearch("");
+                        }}
+                        placeholder="Search by name, email, or role..."
+                        aria-label="Search users"
+                        className="min-h-[40px] w-full rounded-control border border-border bg-surface pl-8 pr-3 text-[14px] text-text placeholder:text-text-muted"
+                      />
+                    </div>
+                    <Button type="submit" variant="secondary">
+                      <Search className="h-4 w-4" strokeWidth={1.75} />
+                      Search
+                    </Button>
+                    {appliedUserSearch ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                          setUserSearchInput("");
+                          setAppliedUserSearch("");
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    ) : null}
+                  </form>
+
+                  <DataTable
+                    rows={filteredUsers}
+                    rowKey={(u) => u.id}
+                    pageSize={10}
+                    columns={[
+                      {
+                        key: "name",
+                        header: "User",
+                        sortValue: (u) => u.full_name,
+                        render: (u) => (
+                          <div>
+                            <p className="font-medium text-text">{u.full_name}</p>
+                            <p className="text-[12px] text-text-muted">{u.email}</p>
                           </div>
-                        );
+                        ),
                       },
-                    },
-                  ]}
-                />
+                      {
+                        key: "role",
+                        header: "Role",
+                        sortValue: (u) => u.role,
+                        render: (u) => <Badge tone="neutral">{u.role}</Badge>,
+                      },
+                      {
+                        key: "status",
+                        header: "Status",
+                        render: (u) => (
+                          <StatusBadge status={u.is_active ? "active" : "deactivated"} />
+                        ),
+                      },
+                      {
+                        key: "last_login",
+                        header: "Last Login",
+                        render: (u) => (
+                          <span className="text-[12px] text-text-secondary">
+                            {formatRelativeTime(u.last_login_at)}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "actions",
+                        header: "Actions",
+                        render: (u) => {
+                          const isDemo = u.email.toLowerCase() === "demo.pm@sourcewise.dev";
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5 opacity-100 transition-opacity duration-[var(--motion-fast)] lg:opacity-75 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+                              <Button
+                                size="sm"
+                                variant={u.is_active ? "danger" : "secondary"}
+                                disabled={
+                                  u.id === user?.id || isDemo || toggleUserActiveMutation.isPending
+                                }
+                                onClick={() =>
+                                  toggleUserActiveMutation.mutate({
+                                    userId: u.id,
+                                    isActive: !u.is_active,
+                                  })
+                                }
+                              >
+                                {u.is_active ? "Deactivate" : "Activate"}
+                              </Button>
+                              {isDemo ? (
+                                <Badge tone="neutral">Demo locked</Badge>
+                              ) : resetUserId === u.id ? (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    resetUserPasswordMutation.mutate({
+                                      userId: u.id,
+                                      newPassword: resetPasswordVal,
+                                    });
+                                  }}
+                                  className="flex items-center gap-1"
+                                >
+                                  <input
+                                    type="password"
+                                    name="sw_reset_user_password"
+                                    autoComplete="new-password"
+                                    required
+                                    value={resetPasswordVal}
+                                    onChange={(e) => setResetPasswordVal(e.target.value)}
+                                    placeholder="New password"
+                                    aria-label={`New password for ${u.email}`}
+                                    className="h-8 w-32 rounded-control border border-border bg-surface px-2 text-[12px]"
+                                  />
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={resetUserPasswordMutation.isPending}
+                                  >
+                                    Save
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setResetUserId(null);
+                                      setResetPasswordVal("");
+                                    }}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </form>
+                              ) : (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={!u.is_active || issueResetLinkMutation.isPending}
+                                    onClick={() => issueResetLinkMutation.mutate(u.id)}
+                                  >
+                                    Send reset link
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setResetUserId(u.id);
+                                      setResetPasswordVal("");
+                                    }}
+                                  >
+                                    Set password
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          );
+                        },
+                      },
+                    ]}
+                  />
+                </div>
               )}
             </div>
           </Panel>

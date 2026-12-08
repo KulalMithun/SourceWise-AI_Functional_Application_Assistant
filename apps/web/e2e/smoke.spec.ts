@@ -583,11 +583,22 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
       const mailpitUrl = process.env.MAILPIT_API_URL || "http://localhost:8025";
       const adminResetEmail = `e2e-recovery-${Date.now()}@sourcewise.dev`;
       await page.goto("/admin");
-      await page.getByLabel("New user email").fill(adminResetEmail);
-      await page.getByLabel("New user full name").fill("E2E Recovery");
-      await page.getByLabel("New user password").fill("InitialE2ePass1!");
-      await page.getByRole("button", { name: "Create User" }).click();
-      await expect(page.getByText(adminResetEmail).last()).toBeVisible({ timeout: 10000 });
+      const usersPanel = page.locator("section", { hasText: "Users & Roles" });
+      await expect(usersPanel.getByLabel("New user email")).toHaveValue("");
+      await expect(usersPanel.getByLabel("New user password")).toHaveValue("");
+      await expect(usersPanel.locator("tbody tr").first()).toBeVisible({ timeout: 10000 });
+      expect(await usersPanel.locator("tbody tr").count()).toBeLessThanOrEqual(10);
+
+      await usersPanel.getByLabel("New user email").fill(adminResetEmail);
+      await usersPanel.getByLabel("New user full name").fill("E2E Recovery");
+      await usersPanel.getByLabel("New user password").fill("InitialE2ePass1!");
+      await usersPanel.getByRole("button", { name: "Create User" }).click();
+      await expect(usersPanel.getByLabel("New user email")).toHaveValue("", { timeout: 10000 });
+
+      await usersPanel.getByLabel("Search users").fill(adminResetEmail);
+      await usersPanel.getByRole("button", { name: "Search", exact: true }).click();
+      await expect(usersPanel.locator("tbody tr")).toHaveCount(1);
+      await expect(usersPanel.getByText(adminResetEmail).last()).toBeVisible({ timeout: 10000 });
 
       await page.goto("/forgot-password");
       await page.getByLabel("Work email").fill(adminResetEmail);

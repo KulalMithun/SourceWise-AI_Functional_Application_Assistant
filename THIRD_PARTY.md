@@ -19,6 +19,7 @@ SourceWise builds on the open-source libraries listed below.
 | anthropic / openai | MIT / Apache-2.0 | Official LLM & embedding provider SDKs |
 | python-docx | MIT | DOCX report generation |
 | WeasyPrint / fpdf2 | BSD-3-Clause / LGPL-3.0 | HTML-to-PDF rendering & pure-Python fallback |
+| DejaVu Fonts (`DejaVuSans`, `DejaVuSansMono`) | Bitstream Vera / Arev permissive license | Bundled cross-platform DOCX and PDF typography |
 | structlog | MIT / Apache-2.0 | Structured JSON logging |
 | pytest / ruff / mypy | MIT | Testing, linting, formatting, and static type checking |
 

@@ -12,6 +12,9 @@ def render_docx(doc_model: StructuredDocument, output_path: Path) -> Path:
     """Render a StructuredDocument into a styled Word (.docx) file."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     doc = DocxBuilder()
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = "DejaVu Sans"
+    normal_style.font.size = Pt(10.5)
 
     title_p = doc.add_heading(doc_model.title, level=0)
     title_p.alignment = 0
@@ -53,7 +56,7 @@ def render_docx(doc_model: StructuredDocument, output_path: Path) -> Path:
             doc.add_heading("Workflow Diagram (Mermaid)", level=2)
             diag_p = doc.add_paragraph(sec.diagram_mermaid)
             if diag_p.runs:
-                diag_p.runs[0].font.name = "Consolas"
+                diag_p.runs[0].font.name = "DejaVu Sans Mono"
                 diag_p.runs[0].font.size = Pt(9)
 
     doc.add_page_break()

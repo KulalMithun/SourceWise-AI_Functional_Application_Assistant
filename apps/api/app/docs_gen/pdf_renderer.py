@@ -13,6 +13,32 @@ from app.docs_gen.model import StructuredDocument
 logger = get_logger(__name__)
 
 
+FONTS_DIR = Path(__file__).resolve().parent / "fonts"
+
+
+def _bundled_font_css() -> str:
+    sans_reg = FONTS_DIR / "DejaVuSans.ttf"
+    sans_bold = FONTS_DIR / "DejaVuSans-Bold.ttf"
+    mono_reg = FONTS_DIR / "DejaVuSansMono.ttf"
+    rules: list[str] = []
+    if sans_reg.exists():
+        rules.append(
+            f"@font-face {{ font-family: 'SourceWiseSans'; font-weight: 400; "
+            f"src: url('{sans_reg.as_uri()}'); }}"
+        )
+    if sans_bold.exists():
+        rules.append(
+            f"@font-face {{ font-family: 'SourceWiseSans'; font-weight: 600; "
+            f"src: url('{sans_bold.as_uri()}'); }}"
+        )
+    if mono_reg.exists():
+        rules.append(
+            f"@font-face {{ font-family: 'SourceWiseMono'; font-weight: 400; "
+            f"src: url('{mono_reg.as_uri()}'); }}"
+        )
+    return "\n  ".join(rules)
+
+
 class PdfRenderer(Protocol):
     """Interface for rendering a StructuredDocument to a PDF file."""
 
@@ -66,8 +92,9 @@ def build_document_html(doc_model: StructuredDocument) -> str:
 <title>{html.escape(doc_model.title)}</title>
 <style>
   @page {{ size: A4; margin: 20mm; }}
+  {_bundled_font_css()}
   body {{
-    font-family: Inter, -apple-system, sans-serif;
+    font-family: 'SourceWiseSans', sans-serif;
     color: #0F172A; font-size: 11pt; line-height: 1.5;
   }}
   .cover {{ page-break-after: always; padding-top: 40mm; }}
@@ -81,6 +108,9 @@ def build_document_html(doc_model: StructuredDocument) -> str:
     text-align: left; vertical-align: top;
   }}
   th {{ background: #F8FAFC; font-weight: 600; }}
+  pre, code {{
+    font-family: 'SourceWiseMono', monospace;
+  }}
   pre {{
     background: #F8FAFC; border: 1px solid #E2E8F0;
     padding: 10px; font-size: 8.5pt; white-space: pre-wrap;
@@ -131,68 +161,99 @@ class WeasyPrintPdfRenderer:
             return _render_with_fpdf2(doc_model, output_path)
 
 
-def _safe_ascii(text: str) -> str:
+def _safe_text(text: str, *, unicode_enabled: bool) -> str:
+    if unicode_enabled:
+        return text
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
-def _mc(pdf: FPDF, height: float, text: str) -> None:
+def _mc(pdf: FPDF, height: float, text: str, *, unicode_enabled: bool) -> None:
     pdf.set_x(pdf.l_margin)
-    pdf.multi_cell(pdf.epw, height, _safe_ascii(text), wrapmode=WrapMode.CHAR)
+    pdf.multi_cell(
+        pdf.epw,
+        height,
+        _safe_text(text, unicode_enabled=unicode_enabled),
+        wrapmode=WrapMode.CHAR,
+    )
 
 
 def _render_with_fpdf2(doc_model: StructuredDocument, output_path: Path) -> Path:
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
 
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 20)
-    _mc(pdf, 10, doc_model.title)
-    pdf.ln(4)
-    pdf.set_font("Helvetica", "", 12)
-    _mc(pdf, 7, doc_model.subtitle)
-    pdf.ln(6)
-    pdf.set_font("Helvetica", "", 10)
-    _mc(pdf, 6, f"Project: {doc_model.project_name}")
-    _mc(pdf, 6, f"Generated from commit {doc_model.commit_sha} on {doc_model.generated_at}")
+    sans_reg = FONTS_DIR / "DejaVuSans.ttf"
+    sans_bold = FONTS_DIR / "DejaVuSans-Bold.ttf"
+    mono_reg = FONTS_DIR / "DejaVuSansMono.ttf"
+    unicode_fonts = sans_reg.exists() and sans_bold.exists() and mono_reg.exists()
+    if unicode_fonts:
+        pdf.add_font("SourceWiseSans", "", str(sans_reg))
+        pdf.add_font("SourceWiseSans", "B", str(sans_bold))
+        pdf.add_font("SourceWiseMono", "", str(mono_reg))
+        sans_family = "SourceWiseSans"
+        mono_family = "SourceWiseMono"
+    else:
+        sans_family = "Helvetica"
+        mono_family = "Courier"
 
     pdf.add_page()
-    pdf.set_font("Helvetica", "B", 14)
-    _mc(pdf, 8, "Table of Contents")
-    pdf.set_font("Helvetica", "", 10)
+    pdf.set_font(sans_family, "B", 20)
+    _mc(pdf, 10, doc_model.title, unicode_enabled=unicode_fonts)
+    pdf.ln(4)
+    pdf.set_font(sans_family, "", 12)
+    _mc(pdf, 7, doc_model.subtitle, unicode_enabled=unicode_fonts)
+    pdf.ln(6)
+    pdf.set_font(sans_family, "", 10)
+    _mc(pdf, 6, f"Project: {doc_model.project_name}", unicode_enabled=unicode_fonts)
+    _mc(
+        pdf,
+        6,
+        f"Generated from commit {doc_model.commit_sha} on {doc_model.generated_at}",
+        unicode_enabled=unicode_fonts,
+    )
+
+    pdf.add_page()
+    pdf.set_font(sans_family, "B", 14)
+    _mc(pdf, 8, "Table of Contents", unicode_enabled=unicode_fonts)
+    pdf.set_font(sans_family, "", 10)
     for idx, sec in enumerate(doc_model.sections, start=1):
-        _mc(pdf, 6, f"{idx}. {sec.heading}")
-    _mc(pdf, 6, f"{len(doc_model.sections) + 1}. Evidence Appendix")
+        _mc(pdf, 6, f"{idx}. {sec.heading}", unicode_enabled=unicode_fonts)
+    _mc(pdf, 6, f"{len(doc_model.sections) + 1}. Evidence Appendix", unicode_enabled=unicode_fonts)
 
     for sec in doc_model.sections:
         pdf.add_page()
-        pdf.set_font("Helvetica", "B", 14)
-        _mc(pdf, 8, sec.heading)
+        pdf.set_font(sans_family, "B", 14)
+        _mc(pdf, 8, sec.heading, unicode_enabled=unicode_fonts)
         pdf.ln(2)
-        pdf.set_font("Helvetica", "", 10)
+        pdf.set_font(sans_family, "", 10)
         for p in sec.paragraphs:
-            _mc(pdf, 6, p)
+            _mc(pdf, 6, p, unicode_enabled=unicode_fonts)
             pdf.ln(2)
         for b in sec.bullets:
-            _mc(pdf, 6, f"- {b}")
+            _mc(pdf, 6, f"- {b}", unicode_enabled=unicode_fonts)
         for tbl in sec.tables:
             if tbl.headers:
                 pdf.ln(2)
-                pdf.set_font("Helvetica", "B", 9)
-                _mc(pdf, 5, " | ".join(tbl.headers))
-                pdf.set_font("Helvetica", "", 9)
+                pdf.set_font(sans_family, "B", 9)
+                _mc(pdf, 5, " | ".join(tbl.headers), unicode_enabled=unicode_fonts)
+                pdf.set_font(sans_family, "", 9)
                 for row in tbl.rows:
-                    _mc(pdf, 5, " | ".join(row))
+                    _mc(pdf, 5, " | ".join(row), unicode_enabled=unicode_fonts)
         if sec.diagram_mermaid:
             pdf.ln(3)
-            pdf.set_font("Courier", "", 8)
-            _mc(pdf, 5, sec.diagram_mermaid)
+            pdf.set_font(mono_family, "", 8)
+            _mc(pdf, 5, sec.diagram_mermaid, unicode_enabled=unicode_fonts)
 
     pdf.add_page()
-    pdf.set_font("Helvetica", "B", 14)
-    _mc(pdf, 8, "Evidence Appendix")
-    pdf.set_font("Helvetica", "", 9)
+    pdf.set_font(sans_family, "B", 14)
+    _mc(pdf, 8, "Evidence Appendix", unicode_enabled=unicode_fonts)
+    pdf.set_font(sans_family, "", 9)
     for ev in doc_model.evidence_appendix:
-        _mc(pdf, 5, f"[{ev.file_path}:{ev.line_range}] {ev.item_title}: {ev.snippet[:100]}")
+        _mc(
+            pdf,
+            5,
+            f"[{ev.file_path}:{ev.line_range}] {ev.item_title}: {ev.snippet[:100]}",
+            unicode_enabled=unicode_fonts,
+        )
 
     pdf.output(str(output_path))
     return output_path

@@ -56,3 +56,25 @@ def test_render_docx_and_pdf_handle_empty_subtitle_and_tables(tmp_path: Path) ->
     pdf_bytes = pdf_path.read_bytes()
     assert pdf_bytes.startswith(b"%PDF")
     assert b"%%EOF" in pdf_bytes[-128:]
+
+
+def test_render_pdf_uses_bundled_dejavu_fonts_for_unicode(tmp_path: Path) -> None:
+    """Verify bundled TTF fonts allow cross-platform PDF rendering with Unicode symbols."""
+    doc_model = StructuredDocument(
+        title="Currency & Tax Rules (€ / £ / ¥)",
+        subtitle="Cross-platform typography verification",
+        project_name="Global ERP",
+        template="business_rules_catalog",
+        commit_sha="abc12345",
+        sections=[
+            DocSection(
+                heading="Threshold",
+                paragraphs=["Approvals trigger above €5,000 or £4,500."],
+            )
+        ],
+    )
+    pdf_path = tmp_path / "unicode.pdf"
+    WeasyPrintPdfRenderer().render(doc_model, pdf_path)
+    raw = pdf_path.read_bytes()
+    assert raw.startswith(b"%PDF")
+    assert b"SourceWiseSans" in raw or b"DejaVuSans" in raw

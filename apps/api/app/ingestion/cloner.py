@@ -2,9 +2,10 @@
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -100,6 +101,8 @@ def clone_repository_safely(
         cmd = [
             "git",
             "-c",
+            "core.longpaths=true",
+            "-c",
             "core.symlinks=false",
             "-c",
             f"core.hooksPath={null_hooks}",
@@ -119,6 +122,8 @@ def clone_repository_safely(
                 env=env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=settings.ingestion_clone_timeout_seconds,
                 check=False,
             )
@@ -143,6 +148,8 @@ def clone_repository_safely(
             ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],  # noqa: S607
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )
@@ -150,4 +157,9 @@ def clone_repository_safely(
         has_files = any(p.is_file() and ".git" not in p.parts for p in repo_dir.rglob("*"))
         yield ClonedWorkspace(root_dir=repo_dir, commit_sha=commit_sha, is_empty=not has_files)
     finally:
-        shutil.rmtree(tmp_base, ignore_errors=True)
+
+        def _handle_readonly(func: Callable[..., object], path: str, _exc: BaseException) -> None:
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
+
+        shutil.rmtree(tmp_base, onexc=_handle_readonly)

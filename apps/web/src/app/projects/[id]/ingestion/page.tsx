@@ -164,6 +164,9 @@ export default function ProjectIngestionPage() {
                 ? runsQuery.error.detail
                 : "Failed to load ingestion runs."
             }
+            requestId={
+              runsQuery.error instanceof ApiProblemError ? runsQuery.error.requestId : null
+            }
           />
         ) : !activeRun ? (
           <EmptyState

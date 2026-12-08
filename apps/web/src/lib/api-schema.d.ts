@@ -44,6 +44,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/version": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Version
+     * @description Return non-sensitive application version, commit SHA, build date, and schema revision.
+     */
+    get: operations["get_version_api_v1_version_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/login": {
     parameters: {
       query?: never;
@@ -1313,6 +1333,20 @@ export interface components {
       /** Error Type */
       type: string;
     };
+    /**
+     * VersionResponse
+     * @description Non-sensitive build, revision, and schema migration metadata.
+     */
+    VersionResponse: {
+      /** App Version */
+      app_version: string;
+      /** Git Commit */
+      git_commit: string;
+      /** Build Date */
+      build_date: string;
+      /** Schema Revision */
+      schema_revision?: string | null;
+    };
   };
   responses: never;
   parameters: never;
@@ -1358,6 +1392,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HealthResponse"];
+        };
+      };
+    };
+  };
+  get_version_api_v1_version_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VersionResponse"];
         };
       };
     };

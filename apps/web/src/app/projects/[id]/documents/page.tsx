@@ -153,6 +153,9 @@ export default function ProjectDocumentsPage() {
                     ? docsQuery.error.detail
                     : "Failed to load document history."
                 }
+                requestId={
+                  docsQuery.error instanceof ApiProblemError ? docsQuery.error.requestId : null
+                }
               />
             ) : (docsQuery.data || []).length === 0 ? (
               <EmptyState

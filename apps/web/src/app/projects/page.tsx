@@ -308,6 +308,7 @@ export default function ProjectsPage() {
         ) : error ? (
           <ErrorState
             detail={error instanceof ApiProblemError ? error.detail : "Failed to load projects."}
+            requestId={error instanceof ApiProblemError ? error.requestId : null}
             onRetry={() => void refetch()}
           />
         ) : projects.length === 0 ? (

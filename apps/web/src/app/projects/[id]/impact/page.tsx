@@ -119,6 +119,11 @@ export default function ProjectImpactPage() {
                 ? analyzeMutation.error.detail
                 : "Impact analysis failed."
             }
+            requestId={
+              analyzeMutation.error instanceof ApiProblemError
+                ? analyzeMutation.error.requestId
+                : null
+            }
           />
         ) : result ? (
           <div className="space-y-4">

@@ -49,6 +49,28 @@
         }
       }
     },
+    "/api/v1/version": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Get Version",
+        "description": "Return non-sensitive application version, commit SHA, build date, and schema revision.",
+        "operationId": "get_version_api_v1_version_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -3569,6 +3591,41 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VersionResponse": {
+        "properties": {
+          "app_version": {
+            "type": "string",
+            "title": "App Version"
+          },
+          "git_commit": {
+            "type": "string",
+            "title": "Git Commit"
+          },
+          "build_date": {
+            "type": "string",
+            "title": "Build Date"
+          },
+          "schema_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_version",
+          "git_commit",
+          "build_date"
+        ],
+        "title": "VersionResponse",
+        "description": "Non-sensitive build, revision, and schema migration metadata."
       }
     }
   }

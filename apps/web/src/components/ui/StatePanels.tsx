@@ -1,5 +1,13 @@
-import React from "react";
+"use client";
+
+import React, { useEffect, useState } from "react";
 import { AlertCircle, FolderOpen, Lock, AlertTriangle } from "lucide-react";
+import {
+  buildBugReportUrl,
+  fetchVersionInfo,
+  getCachedVersionInfo,
+  type AppVersionInfo,
+} from "@/lib/version";
 import { Button } from "./Button";
 import { Panel } from "./Card";
 
@@ -49,12 +57,28 @@ export function EmptyState({
 export function ErrorState({
   title = "Unable to load data",
   detail,
+  requestId,
   onRetry,
 }: {
   title?: string;
   detail: string;
+  requestId?: string | null;
   onRetry?: () => void;
 }) {
+  const [versionInfo, setVersionInfo] = useState<AppVersionInfo>(getCachedVersionInfo);
+
+  useEffect(() => {
+    let mounted = true;
+    void fetchVersionInfo().then((info) => {
+      if (mounted) setVersionInfo(info);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const reportHref = buildBugReportUrl({ requestId, version: versionInfo });
+
   return (
     <Panel className="border-danger/30 bg-danger-bg/40 p-5" role="alert">
       <div className="flex items-start gap-3">
@@ -62,6 +86,17 @@ export function ErrorState({
         <div className="flex-1">
           <h3 className="text-[14px] font-semibold text-danger">{title}</h3>
           <p className="mt-1 text-[13px] text-text-secondary">{detail}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-text-muted">
+            <span className="font-mono">Request ID: {requestId || "unavailable"}</span>
+            <a
+              href={reportHref}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-accent hover:underline"
+            >
+              Report this issue
+            </a>
+          </div>
           {onRetry ? (
             <div className="mt-3">
               <Button size="sm" onClick={onRetry}>

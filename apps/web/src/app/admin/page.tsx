@@ -289,7 +289,16 @@ export default function AdminPage() {
               {usersQuery.isLoading ? (
                 <LoadingSkeleton rows={3} />
               ) : usersQuery.error ? (
-                <ErrorState detail="Failed to load users." />
+                <ErrorState
+                  detail={
+                    usersQuery.error instanceof ApiProblemError
+                      ? usersQuery.error.detail
+                      : "Failed to load users."
+                  }
+                  requestId={
+                    usersQuery.error instanceof ApiProblemError ? usersQuery.error.requestId : null
+                  }
+                />
               ) : (
                 <DataTable
                   rows={usersQuery.data?.items || []}

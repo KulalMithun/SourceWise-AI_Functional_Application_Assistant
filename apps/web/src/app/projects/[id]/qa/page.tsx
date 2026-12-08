@@ -271,6 +271,11 @@ export default function ProjectQAPage() {
                       ? messagesQuery.error.detail
                       : "Failed to load thread."
                   }
+                  requestId={
+                    messagesQuery.error instanceof ApiProblemError
+                      ? messagesQuery.error.requestId
+                      : null
+                  }
                 />
               ) : (messagesQuery.data || []).length === 0 && streamingText === null ? (
                 <EmptyState
@@ -502,6 +507,9 @@ export default function ProjectQAPage() {
                   fileQuery.error instanceof ApiProblemError
                     ? fileQuery.error.detail
                     : "Unable to load source file."
+                }
+                requestId={
+                  fileQuery.error instanceof ApiProblemError ? fileQuery.error.requestId : null
                 }
               />
             ) : fileQuery.data ? (

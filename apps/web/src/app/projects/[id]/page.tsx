@@ -94,6 +94,7 @@ export default function ProjectBriefPage() {
       ) : error ? (
         <ErrorState
           detail={error instanceof ApiProblemError ? error.detail : "Failed to load project brief."}
+          requestId={error instanceof ApiProblemError ? error.requestId : null}
           onRetry={() => void refetch()}
         />
       ) : !data ? (

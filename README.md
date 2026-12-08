@@ -128,6 +128,12 @@ Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 - **Demo Walkthrough Script**: [docs/demo-script.md](docs/demo-script.md)
 - **Known Limitations & Roadmap**: [docs/limitations-and-roadmap.md](docs/limitations-and-roadmap.md)
 
+## Reproducing a bug
+
+1. Run `python scripts/diagnostics.py` (or `make diagnostics`) to collect OS, runtime versions, service health, `/api/v1/version`, and the last 200 sanitized log lines per service. Tokens, keys, email addresses, and repository snippets are automatically scrubbed.
+2. When possible, reproduce the failure against the public sample repository in `fixtures/erp_sample/` (`fixture://erp_sample`) so no private code is exposed.
+3. Open a report using [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) (or click `Report this issue` inside any UI error card) and attach the sanitized diagnostics output.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).

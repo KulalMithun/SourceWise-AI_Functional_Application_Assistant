@@ -134,6 +134,9 @@ export default function ProjectKnowledgePage() {
                   ? graphQuery.error.detail
                   : "Unable to load dependency graph."
               }
+              requestId={
+                graphQuery.error instanceof ApiProblemError ? graphQuery.error.requestId : null
+              }
             />
           ) : (graphQuery.data?.nodes || []).length === 0 ? (
             <EmptyState
@@ -156,6 +159,11 @@ export default function ProjectKnowledgePage() {
               knowledgeQuery.error instanceof ApiProblemError
                 ? knowledgeQuery.error.detail
                 : "Unable to load knowledge items."
+            }
+            requestId={
+              knowledgeQuery.error instanceof ApiProblemError
+                ? knowledgeQuery.error.requestId
+                : null
             }
           />
         ) : (knowledgeQuery.data?.items || []).length === 0 ? (

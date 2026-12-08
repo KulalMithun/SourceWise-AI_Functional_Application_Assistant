@@ -40,7 +40,7 @@ describe("UI State & Semantic Components", () => {
           actionLabel="Connect"
           onAction={onAction}
         />
-        <ErrorState detail="Network timeout" onRetry={onRetry} />
+        <ErrorState detail="Network timeout" requestId="req-abc-123" onRetry={onRetry} />
         <PartialFailureBanner title="Partial parse" detail="Some files used fallback" />
         <NoPermissionState />
       </div>
@@ -53,6 +53,9 @@ describe("UI State & Semantic Components", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
 
+    expect(screen.getByText("Request ID: req-abc-123")).toBeInTheDocument();
+    const reportLink = screen.getByRole("link", { name: "Report this issue" });
+    expect(reportLink).toHaveAttribute("href", expect.stringContaining("req-abc-123"));
     expect(screen.getByText("Access restricted")).toBeInTheDocument();
     expect(screen.getByText("Partial parse")).toBeInTheDocument();
   });

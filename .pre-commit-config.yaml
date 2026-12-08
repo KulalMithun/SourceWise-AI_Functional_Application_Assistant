@@ -18,3 +18,11 @@ repos:
     rev: v8.21.2
     hooks:
       - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: sourcewise-style
+        name: SourceWise style and prose check
+        entry: python scripts/check_style.py
+        language: system
+        pass_filenames: false

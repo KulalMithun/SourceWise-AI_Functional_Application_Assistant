@@ -33,6 +33,9 @@ jobs:
         run: |
           ruff check .
           ruff format --check .
+      - name: Repository style and prose check
+        working-directory: .
+        run: python scripts/check_style.py
       - name: Mypy typecheck
         run: mypy app
       - name: Unit, Security & Integration Tests

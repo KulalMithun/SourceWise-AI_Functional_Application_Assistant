@@ -1,5 +1,7 @@
 # Architecture
 
+This document describes the system layout, dependency direction, and core runtime flows of SourceWise. It is written for engineers and technical reviewers.
+
 ## System Overview
 
 SourceWise is structured as a modular monolith with strict dependency direction (`api -> services -> repositories/domain`) and clean interfaces for Git providers, LLM inference, embeddings, and PDF rendering.

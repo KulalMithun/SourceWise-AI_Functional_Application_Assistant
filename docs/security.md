@@ -1,4 +1,6 @@
-# Security Architecture & Threat Model
+# Security Architecture and Threat Model
+
+This document details the STRIDE threat model, data privacy boundaries, credential encryption, and key rotation procedures. It is written for security reviewers and administrators.
 
 ## STRIDE Threat Model
 

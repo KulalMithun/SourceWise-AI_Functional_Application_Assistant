@@ -1,5 +1,7 @@
 # Administrator Guide
 
+This guide covers role definitions, user management, project access mapping, usage monitoring, and audit logs. It is written for workspace administrators.
+
 ## Roles
 
 - **Admin**: Full access to user management, project access mapping, audit logs, ingestion monitoring, LLM usage/cost dashboards, and all organization projects.

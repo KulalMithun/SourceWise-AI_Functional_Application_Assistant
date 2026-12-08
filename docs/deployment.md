@@ -1,4 +1,6 @@
-# Deployment, Backup/Restore & Environment Reference
+# Deployment, Backup, Restore, and Environment Reference
+
+This guide describes local container startup, production deployment topology, backup and restore steps, and environment variables. It is written for operators and contributors.
 
 ## Local One-Command Start
 

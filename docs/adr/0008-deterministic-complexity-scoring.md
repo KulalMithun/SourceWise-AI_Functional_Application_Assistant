@@ -16,7 +16,7 @@ Compute `indicative_complexity` (`Low` / `Medium` / `High`) deterministically fr
 4. Downstream dependent count from `graph_edges` (`dependent_count`)
 5. Automated test coverage presence (`has_tests_for_area` boolean)
 
-Each signal maps to bounded points (0–100 total, documented in `docs/impact-analysis.md`). The LLM explains the score and fills in the business-language sections, but cannot alter the computed complexity score or label.
+Each signal maps to bounded points (0 to 100 total, documented in `docs/impact-analysis.md`). The LLM explains the score and fills in the business-language sections, but cannot alter the computed complexity score or label.
 
 ## Consequences
 

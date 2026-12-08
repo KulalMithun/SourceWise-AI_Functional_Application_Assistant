@@ -1,4 +1,4 @@
-# SourceWise — Functional Application Assistant
+# SourceWise: Functional Application Assistant
 
 **SourceWise connects to GitHub and GitLab application repositories and gives Project Managers, Product Managers, and Business Analysts evidence-backed answers, functional briefs, impact analysis, and DOCX/PDF documentation in business language.**
 
@@ -136,4 +136,4 @@ Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT License. See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).

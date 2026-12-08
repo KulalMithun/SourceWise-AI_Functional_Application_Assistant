@@ -1,4 +1,6 @@
-# User Guide (Project Managers & Business Analysts)
+# User Guide
+
+This guide explains how Project Managers and Business Analysts connect repositories, read project briefs, ask functional questions, run impact analysis, and export documentation.
 
 ## 1. Connecting a Repository
 

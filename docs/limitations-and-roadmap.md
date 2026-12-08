@@ -1,6 +1,8 @@
-# Limitations & Roadmap
+# Limitations and Roadmap
 
-## Honest Scope & Known Limitations
+This document states the supported language extractors, known static-analysis boundaries, and planned features. It is written for users, administrators, and reviewers.
+
+## Honest Scope and Known Limitations
 
 1. **Framework-Aware Extractors (3 Stacks)**: Full route, guard, entity, and UI-to-API extraction covers **Python (FastAPI / Django)**, **TypeScript / JavaScript (Express / NestJS / React / Next.js)**, and **Java (Spring Boot)**. Other languages (Go, Ruby, C#, PHP, etc.) use the generic fallback path and are explicitly tagged as lower confidence.
 2. **Static Analysis Boundaries**: Dynamic runtime metaprogramming, reflection, or feature flags stored exclusively in external configuration databases cannot be inferred from repository source alone and are surfaced under *"What a developer should confirm"*.

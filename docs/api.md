@@ -1,4 +1,6 @@
-# REST & SSE API Reference (`/api/v1`)
+# REST and SSE API Reference (`/api/v1`)
+
+This reference summarizes the REST and SSE API surface, error format, and typed client generation workflow. It is written for backend and frontend developers.
 
 All endpoints are versioned under `/api/v1`, emit `X-Request-ID` headers, and return RFC 7807 `application/problem+json` errors on failure.
 

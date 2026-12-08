@@ -53,11 +53,96 @@ Web (Next.js App Router) <--REST/SSE + Cookies/CSRF--> API (FastAPI /api/v1) <--
 
 See [docs/architecture.md](docs/architecture.md) and [docs/adr/](docs/adr/) for detailed design notes.
 
-## Quickstart (One-Command Local Start)
+## Minimum requirements
+
+- **CPU**: 2 vCPU (`x86_64` or `arm64`)
+- **RAM**: 2 GB free RAM (measured idle Docker Compose footprint across the 5 containers is about 363 MiB: `api` 123 MiB, `worker` 106 MiB, `postgres` 74 MiB, `web` 52 MiB, `redis` 9 MiB)
+- **Disk**: 5 GB free disk space (measured built container images total about 1.88 GB: `pgvector/pgvector:pg16` 647 MB, `redis:7-alpine` 58.5 MB, API/worker 804 MB, web 373 MB, plus build cache and volumes)
+- **Docker**: Docker Engine 24.0+ with Compose v2+ (tested locally with Docker Engine `29.10.1` and Docker Compose `v5.8.1`)
+- **Operating systems**: Linux (`x86_64`, `arm64`), macOS (Intel, Apple Silicon), Windows 10/11 (WSL2 + Docker Desktop recommended)
+- **Network and API keys**: Offline fixture runs (`fixtures/erp_sample`) work with no internet access and no API keys using `LLM_PROVIDER=fake` and `EMBEDDING_PROVIDER=fake`. Live repository ingestion requires outbound HTTPS to GitHub or GitLab plus `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`) and `OPENAI_API_KEY` or `VOYAGE_API_KEY`.
+
+## Recommended requirements
+
+- **CPU**: 4+ vCPU
+- **RAM**: 8 GB+ free RAM
+- **Disk**: 10+ GB free SSD storage
+- **Measured ingestion times** (`fixtures/erp_sample`, 14 source files, `LLM_PROVIDER=fake`):
+  - Local SQLite test mode: `0.73 s`
+  - Docker Compose (`pgvector` + `Redis` + `Arq` worker): `2.29 s`
+  - Medium external repositories with live LLM API enrichment: depends on file count and LLM provider throughput (not measured locally)
+
+## Technology and versions
+
+Generated from lockfiles and runtime configs by `scripts/print_versions.py` and checked in CI.
+
+<!-- VERSIONS_TABLE_START -->
+| Component | Version | Where it is pinned |
+| --- | --- | --- |
+| Python | `>=3.12 (CI 3.12)` | `apps/api/pyproject.toml, .github/workflows/ci.yml` |
+| Node.js | `22.x` | `.github/workflows/ci.yml, apps/web/Dockerfile` |
+| Next.js | `15.1.3` | `apps/web/package-lock.json` |
+| React | `19.3.1` | `apps/web/package-lock.json` |
+| Tailwind CSS | `3.4.19` | `apps/web/package-lock.json` |
+| FastAPI | `>=0.115.0,<0.116.0` | `apps/api/pyproject.toml` |
+| Pydantic | `>=2.9.0,<3.0.0` | `apps/api/pyproject.toml` |
+| SQLAlchemy | `>=2.0.35,<2.1.0` | `apps/api/pyproject.toml` |
+| Alembic | `>=1.14.0,<1.15.0` | `apps/api/pyproject.toml` |
+| PostgreSQL + pgvector (DB) | `pgvector/pgvector:pg16` | `docker-compose.yml` |
+| pgvector (Python) | `>=0.3.6,<0.4.0` | `apps/api/pyproject.toml` |
+| Redis (Server) | `redis:7-alpine` | `docker-compose.yml` |
+| Arq | `>=0.26.1,<0.27.0` | `apps/api/pyproject.toml` |
+| tree-sitter | `>=0.23.0,<0.25.0` | `apps/api/pyproject.toml` |
+| Anthropic SDK | `>=0.40.0,<0.46.0` | `apps/api/pyproject.toml` |
+| OpenAI SDK | `>=1.55.0,<2.0.0` | `apps/api/pyproject.toml` |
+| WeasyPrint (Linux PDF) | `>=63.0,<64.0` | `apps/api/pyproject.toml` |
+| fpdf2 (PDF fallback) | `>=2.8.1,<3.0.0` | `apps/api/pyproject.toml` |
+| python-docx (DOCX) | `>=1.1.2,<2.0.0` | `apps/api/pyproject.toml` |
+| API Docker base image | `python:3.12-slim` | `apps/api/Dockerfile` |
+| Web Docker base image | `node:22-alpine` | `apps/web/Dockerfile` |
+<!-- VERSIONS_TABLE_END -->
+
+## Browser support
+
+Tested locally via Playwright `1.49.1` with Chromium `159.0` (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`). Minimum supported desktop and mobile browsers:
+
+| Browser | Minimum tested or targeted version | Status |
+| --- | --- | --- |
+| Chromium / Google Chrome | 120+ (tested headless shell `159.0`) | Verified in Playwright |
+| Mozilla Firefox | 121+ | CSS/JS standard target (verified in Item 5 Playwright matrix) |
+| Apple Safari / WebKit | 17+ | CSS/JS standard target (verified in Item 5 Playwright matrix) |
+
+## Supported platforms
+
+| Platform | Architecture | Docker Compose path | Native dev path | PDF renderer | Verification status |
+| --- | --- | --- | --- | --- | --- |
+| Linux | `x86_64`, `arm64` | Primary | Supported | `WeasyPrint` | CI (`ubuntu-latest`) |
+| macOS | Intel, Apple Silicon (`arm64`) | Primary | Supported | `WeasyPrint` or `fpdf2` | CI (`macos-latest`, pending Item 4 matrix) |
+| Windows 10 / 11 | `x86_64` | WSL2 + Docker Desktop (recommended) or Docker Desktop | Supported | `fpdf2` fallback | Verified locally on Windows 11 |
+
+## Quick start per operating system
+
+### Linux (`bash`)
 
 ```bash
 cp .env.example .env
-# Optional: set LLM_PROVIDER=fake and EMBEDDING_PROVIDER=fake in .env to run offline without API keys
+# Optional for offline evaluation without API keys: set LLM_PROVIDER=fake and EMBEDDING_PROVIDER=fake
+docker compose up --build
+```
+
+### macOS (`zsh` or `bash`)
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+### Windows (PowerShell or WSL2)
+
+Using WSL2 Ubuntu terminal is recommended (`git config --global core.longpaths true`):
+
+```powershell
+Copy-Item .env.example .env
 docker compose up --build
 ```
 
@@ -69,9 +154,62 @@ docker compose up --build
   - **Member B (Billing Portal only)**: `userb@sourcewise.dev` / `MemberBPass0rd!`
   - **Read-Only Demo Viewer**: `demo.pm@sourcewise.dev` / `DemoReadOnly1!`
 
-### Local Development Without Docker
+### Local development without Docker
 
-See [docs/deployment.md](docs/deployment.md) for local Python/Node commands (`make dev-api`, `make dev-worker`, `make dev-web`, `make lint`, `make test`, `make eval`).
+See [docs/deployment.md](docs/deployment.md) for local Python and Node commands (`make dev-api`, `make dev-worker`, `make dev-web`, `make lint`, `make test`, `make eval`).
+
+## Configuration
+
+Every setting in `.env.example` and `apps/api/app/core/config.py`:
+
+| Variable | Default | Required | Description |
+| --- | --- | --- | --- |
+| `APP_ENV` | `development` | Yes | Runtime mode: `development`, `test`, `staging`, or `production` |
+| `APP_NAME` | `SourceWise` | No | Application display name |
+| `LOG_LEVEL` | `INFO` | No | Structured log verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
+| `DEBUG` | `false` | Yes (prod `false`) | Enables verbose debug behavior (rejected if `true` in production) |
+| `DATABASE_URL` | `postgresql+asyncpg://sourcewise:sourcewise_dev_password@localhost:5432/sourcewise` | Yes | Async SQLAlchemy PostgreSQL connection string |
+| `REDIS_URL` | `redis://localhost:6379/0` | Yes | Redis URL for Arq job queue and sliding-window rate limits |
+| `JWT_SECRET_KEY` | dev placeholder | Yes (prod) | 32+ character HS256 signing key (unsafe default rejected in production) |
+| `JWT_ACCESS_TOKEN_TTL_MINUTES` | `15` | No | Short-lived access token lifetime in minutes (`5` to `120`) |
+| `JWT_REFRESH_TOKEN_TTL_DAYS` | `7` | No | Rotating refresh token lifetime in days (`1` to `30`) |
+| `TOKEN_ENCRYPTION_KEY` | dev placeholder | Yes (prod) | Primary Fernet key encrypting stored Git PAT credentials |
+| `TOKEN_ENCRYPTION_PREVIOUS_KEYS` | `""` | No | Comma-separated retired Fernet keys for zero-downtime key rotation |
+| `COOKIE_SECURE` | `false` | Yes (prod `true`) | Sets `Secure` attribute on auth and CSRF cookies |
+| `COOKIE_SAMESITE` | `lax` | No | Cookie `SameSite` policy (`lax`, `strict`, or `none`) |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Yes | Comma-separated allowed browser origins (`*` rejected in production) |
+| `LOGIN_MAX_FAILED_ATTEMPTS` | `5` | No | Failed logins before exponential account lockout |
+| `LOGIN_LOCKOUT_BASE_SECONDS` | `30` | No | Base lockout window in seconds after failed login threshold |
+| `LLM_PROVIDER` | `anthropic` | Yes | Inference backend: `anthropic`, `openai`, or `fake` |
+| `LLM_FAST_MODEL` | `claude-3-5-haiku-latest` | No | Fast/economical model tier for file enrichment |
+| `LLM_STRONG_MODEL` | `claude-sonnet-4-20250514` | No | Strong model tier for Q&A, project briefs, and impact analysis |
+| `ANTHROPIC_API_KEY` | `""` | Conditional | Required when `LLM_PROVIDER=anthropic` |
+| `OPENAI_API_KEY` | `""` | Conditional | Required when `LLM_PROVIDER=openai` or `EMBEDDING_PROVIDER=openai` |
+| `OPENAI_BASE_URL` | `""` | No | Optional custom OpenAI-compatible base URL |
+| `EMBEDDING_PROVIDER` | `openai` | Yes | Embedding backend: `openai`, `voyage`, or `fake` |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | No | Embedding model identifier |
+| `EMBEDDING_DIMENSIONS` | `1536` | No | Vector column dimensionality (`64` to `3072`) |
+| `VOYAGE_API_KEY` | `""` | Conditional | Required when `EMBEDDING_PROVIDER=voyage` |
+| `GLOBAL_DAILY_LLM_BUDGET_USD` | `25.00` | No | Hard UTC daily spend cap across the workspace |
+| `PROJECT_MONTHLY_LLM_BUDGET_USD` | `10.00` | No | Hard UTC monthly spend cap per project |
+| `MAX_REPO_SIZE_MB` | `250` | No | Repository size ceiling enforced during ingestion |
+| `MAX_REPO_FILES` | `5000` | No | Maximum source files accepted per repository |
+| `MAX_FILE_SIZE_BYTES` | `524288` | No | Maximum file size in bytes parsed during ingestion |
+| `INGESTION_CLONE_TIMEOUT_SECONDS` | `120` | No | Git shallow-clone timeout in seconds |
+| `ALLOWED_GIT_HOSTS` | `github.com,gitlab.com` | Yes | Comma-separated SSRF host allow-list |
+| `GITLAB_DEFAULT_BASE_URL` | `https://gitlab.com` | No | Default GitLab base URL |
+| `ALLOW_LOCAL_FIXTURE_REPOS` | `false` | No | Allows `fixture://erp_sample` for tests and offline demos |
+| `ARTIFACT_STORAGE_DIR` | `./storage/artifacts` | No | Directory storing generated DOCX and PDF exports |
+| `SENTRY_DSN` | `""` | No | Optional Sentry error-reporting DSN |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `""` | No | Optional OpenTelemetry trace collector endpoint |
+| `LANGFUSE_PUBLIC_KEY` | `""` | No | Optional Langfuse public key for LLM trace export |
+| `LANGFUSE_SECRET_KEY` | `""` | No | Optional Langfuse secret key |
+| `LANGFUSE_HOST` | `""` | No | Optional self-hosted Langfuse endpoint |
+| `DEMO_MODE` | `false` | No | Enables read-only public demo guidance on `/login` |
+| `DEMO_READONLY_EMAIL` | `demo.pm@sourcewise.dev` | No | Email of the seeded read-only viewer account |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000/api/v1` | Yes | Browser API base URL baked into Next.js bundle |
+| `NEXT_PUBLIC_APP_NAME` | `SourceWise` | No | Public UI title |
+| `INTERNAL_API_BASE_URL` | `http://api:8000/api/v1` | No | Container-to-container API base URL for Next.js SSR |
 
 ## Tech Choices & Rationale
 
@@ -128,11 +266,33 @@ Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 - **Demo Walkthrough Script**: [docs/demo-script.md](docs/demo-script.md)
 - **Known Limitations & Roadmap**: [docs/limitations-and-roadmap.md](docs/limitations-and-roadmap.md)
 
+## Reporting bugs and suggesting features
+
+- Report reproducible bugs with [.github/ISSUE_TEMPLATE/bug_report.yml](.github/ISSUE_TEMPLATE/bug_report.yml).
+- Propose enhancements with [.github/ISSUE_TEMPLATE/feature_request.yml](.github/ISSUE_TEMPLATE/feature_request.yml).
+- Report security issues privately per [SECURITY.md](SECURITY.md).
+- Contribution rules, branch conventions, and issue labels (`bug`, `feature`, `docs`, `security`, `good first issue`, `needs reproduction`): [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
 ## Reproducing a bug
 
 1. Run `python scripts/diagnostics.py` (or `make diagnostics`) to collect OS, runtime versions, service health, `/api/v1/version`, and the last 200 sanitized log lines per service. Tokens, keys, email addresses, and repository snippets are automatically scrubbed.
 2. When possible, reproduce the failure against the public sample repository in `fixtures/erp_sample/` (`fixture://erp_sample`) so no private code is exposed.
 3. Open a report using [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) (or click `Report this issue` inside any UI error card) and attach the sanitized diagnostics output.
+
+## Troubleshooting
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| Port `3000`, `8000`, `5432`, or `6379` already in use | Another local service or container is bound to the default port | Stop the conflicting process or map unused host ports via `.env` |
+| Docker container exits with code `137` (`OOMKilled`) | Docker VM memory limit too low for Next.js build or large repo | Increase Docker Desktop memory allocation to at least 4 GB (8 GB recommended) |
+| LLM call fails with `401` or missing key | `LLM_PROVIDER=anthropic`/`openai` configured without API key | Set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in `.env`, or set `LLM_PROVIDER=fake` and `EMBEDDING_PROVIDER=fake` |
+| Script fails on Windows with `bad interpreter` or `\r` | Shell files checked out with CRLF line endings | Run cross-platform Python scripts (`python scripts/dev.py`) and pull with `.gitattributes` LF rules |
+| Clone fails on Windows with long file paths | Windows `MAX_PATH` 260-character limit | Run `git config --global core.longpaths true` or use Docker Compose / WSL2 |
+| `weasyprint_unavailable_falling_back_to_fpdf2` log on Windows/macOS host | Native Pango/Cairo shared libraries not installed outside Linux Docker | Run via Docker Compose for `WeasyPrint`, or rely on the built-in `fpdf2` fallback |
+| `/api/v1/readyz` returns `503` (`migrations: pending`) | PostgreSQL started without running Alembic migrations | Run `docker compose run --rm migrate` or `make migrate` |
+| Login fails to persist session in browser | Hostname mismatch (`127.0.0.1` vs `localhost`) breaking cookies/CORS | Access UI at `http://localhost:3000` matching `CORS_ALLOWED_ORIGINS` and `NEXT_PUBLIC_API_BASE_URL` |
+| Private repo validation rejected (`400` or SSRF blocked) | Token lacks read scope or URL targets private/loopback IP | Grant GitHub `Contents: Read-only` + `Metadata: Read-only` (or GitLab `read_repository` + `read_api`), or add self-managed host to `ALLOWED_GIT_HOSTS` |
+| Request rejected with `429` budget or rate limit reached | Exceeded sliding-window limit or daily/monthly USD LLM budget | Wait for `Retry-After` window or adjust `GLOBAL_DAILY_LLM_BUDGET_USD` / `PROJECT_MONTHLY_LLM_BUDGET_USD` |
 
 ## License
 

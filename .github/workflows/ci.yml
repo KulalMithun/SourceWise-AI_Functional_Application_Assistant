@@ -36,6 +36,9 @@ jobs:
       - name: Repository style and prose check
         working-directory: .
         run: python scripts/check_style.py
+      - name: Verify README version table matches lockfiles
+        working-directory: .
+        run: python scripts/print_versions.py --check
       - name: Mypy typecheck
         run: mypy app
       - name: Unit, Security & Integration Tests

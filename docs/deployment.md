@@ -5,17 +5,38 @@ This guide describes local container startup, production deployment topology, ba
 ## Local One-Command Start
 
 ```bash
-cp .env.example .env
-docker compose up --build
+python scripts/dev.py setup
+python scripts/dev.py doctor
+python scripts/dev.py up
 ```
 
-Services started:
-- `postgres`: `pgvector/pgvector:pg16` on port `5432`
-- `redis`: `redis:7-alpine` on port `6379`
+Equivalent raw Docker Compose commands:
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+docker compose logs -f
+docker compose down
+```
+
+Services started (host ports configurable via `POSTGRES_PORT`, `REDIS_PORT`, `API_PORT`, `WEB_PORT` in `.env`):
+- `postgres`: `pgvector/pgvector:pg16` on `${POSTGRES_PORT:-5432}` (named volume `pgdata`)
+- `redis`: `redis:7-alpine` on `${REDIS_PORT:-6379}` (named volume `redis_data`)
 - `migrate`: runs `alembic upgrade head && python -m app.db.seed`
-- `api`: FastAPI on port `8000`
+- `api`: FastAPI on `${API_PORT:-8000}`
 - `worker`: Arq async worker (`arq app.worker.WorkerSettings`)
-- `web`: Next.js standalone server on port `3000`
+- `web`: Next.js standalone server on `${WEB_PORT:-3000}`
+
+## Cross-Platform Notes and Multi-Arch Images
+
+- **Windows**: WSL2 with Docker Desktop is recommended; plain Docker Desktop on Windows 10/11 is also supported. Enable long Git paths once (`git config --global core.longpaths true`). `.gitattributes` enforces LF endings for scripts and Dockerfiles.
+- **macOS (Intel & Apple Silicon) & ARM Linux**: Base images are pinned by multi-arch manifest digest (`linux/amd64` and `linux/arm64`). Build and publish multi-architecture images with:
+  ```bash
+  docker buildx build --platform linux/amd64,linux/arm64 -t sourcewise/api:0.1.0 ./apps/api
+  docker buildx build --platform linux/amd64,linux/arm64 -t sourcewise/web:0.1.0 ./apps/web
+  ```
+- **CI Coverage**: Unit tests (`pytest tests/unit`) and frontend tests (`npm run test`) run on `ubuntu-latest`, `macos-latest`, and `windows-latest`. Full Docker Compose and Playwright browser E2E smoke tests run on `ubuntu-latest` because macOS and Windows GitHub-hosted runners do not provide nested Linux container support.
+- **Bundled Fonts**: `DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`, and `DejaVuSansMono.ttf` are bundled inside `apps/api/app/docs_gen/fonts/` so DOCX and PDF exports render identically on Linux (`WeasyPrint`) and Windows/macOS (`fpdf2`).
 
 ## Production Architecture (Managed Services)
 

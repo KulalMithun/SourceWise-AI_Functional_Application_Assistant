@@ -1,12 +1,12 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_USER: sourcewise
       POSTGRES_PASSWORD: sourcewise_dev_password
       POSTGRES_DB: sourcewise
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,9 +16,11 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -53,7 +55,7 @@ services:
       ARTIFACT_STORAGE_DIR: /app/storage/artifacts
       ALLOW_LOCAL_FIXTURE_REPOS: "true"
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     volumes:
       - ./fixtures:/app/fixtures:ro
       - artifacts:/app/storage/artifacts
@@ -103,11 +105,12 @@ services:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
       INTERNAL_API_BASE_URL: http://api:8000/api/v1
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     depends_on:
       api:
         condition: service_healthy
 
 volumes:
   pgdata:
+  redis_data:
   artifacts:

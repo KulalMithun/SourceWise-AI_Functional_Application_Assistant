@@ -180,3 +180,41 @@ jobs:
       - name: Node dependency vulnerability audit
         working-directory: apps/web
         run: npm audit --audit-level=high || true
+
+  cross-platform-matrix:
+    name: Cross-Platform Unit & Web Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Run style and version drift checks
+        run: |
+          python scripts/check_style.py
+          python scripts/print_versions.py --check
+      - name: Install Python deps and run backend unit tests
+        working-directory: apps/api
+        env:
+          APP_ENV: test
+          LLM_PROVIDER: fake
+          EMBEDDING_PROVIDER: fake
+          JWT_SECRET_KEY: ci-test-jwt-secret-key-at-least-32-chars
+          TOKEN_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: |
+          pip install -e ".[dev]"
+          pytest tests/unit -v --tb=short
+      - name: Install web deps and run frontend tests
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run test

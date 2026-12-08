@@ -1,7 +1,19 @@
-.PHONY: dev dev-api dev-worker dev-web migrate seed lint test eval eval-full diagnostics build clean
+.PHONY: setup dev up down logs dev-api dev-worker dev-web migrate seed lint test eval eval-full diagnostics doctor build clean
+
+setup:
+	python scripts/dev.py setup
 
 dev:
-	docker compose up --build
+	python scripts/dev.py up
+
+up:
+	python scripts/dev.py up
+
+down:
+	python scripts/dev.py down
+
+logs:
+	python scripts/dev.py logs
 
 dev-api:
 	cd apps/api && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
@@ -13,31 +25,31 @@ dev-web:
 	cd apps/web && npm run dev
 
 migrate:
-	cd apps/api && alembic upgrade head
+	python scripts/dev.py migrate
 
 seed:
-	cd apps/api && python -m app.db.seed
+	python scripts/dev.py seed
 
 lint:
-	cd apps/api && ruff check . && ruff format --check . && mypy app
-	cd apps/web && npm run lint && npm run typecheck
+	python scripts/dev.py lint
 
 test:
-	cd apps/api && pytest
-	cd apps/web && npm run test
+	python scripts/dev.py test
 
 eval:
-	cd apps/api && PYTHONPATH=../.. python -m eval.run_eval --mode smoke
+	python scripts/dev.py eval --mode smoke
 
 eval-full:
-	cd apps/api && PYTHONPATH=../.. python -m eval.run_eval --mode full
+	python scripts/dev.py eval --mode full
 
 diagnostics:
-	python scripts/diagnostics.py
+	python scripts/dev.py diagnostics
+
+doctor:
+	python scripts/dev.py doctor
 
 build:
 	cd apps/web && npm run build
 
 clean:
-	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-	find . -type d -name ".pytest_cache" -exec rm -rf {} + 2>/dev/null || true
+	python -c "import pathlib, shutil; [shutil.rmtree(p, ignore_errors=True) for name in ('__pycache__', '.pytest_cache') for p in pathlib.Path('.').rglob(name)]"

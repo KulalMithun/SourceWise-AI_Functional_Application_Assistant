@@ -88,9 +88,9 @@ Generated from lockfiles and runtime configs by `scripts/print_versions.py` and 
 | Pydantic | `>=2.9.0,<3.0.0` | `apps/api/pyproject.toml` |
 | SQLAlchemy | `>=2.0.35,<2.1.0` | `apps/api/pyproject.toml` |
 | Alembic | `>=1.14.0,<1.15.0` | `apps/api/pyproject.toml` |
-| PostgreSQL + pgvector (DB) | `pgvector/pgvector:pg16` | `docker-compose.yml` |
+| PostgreSQL + pgvector (DB) | `pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f` | `docker-compose.yml` |
 | pgvector (Python) | `>=0.3.6,<0.4.0` | `apps/api/pyproject.toml` |
-| Redis (Server) | `redis:7-alpine` | `docker-compose.yml` |
+| Redis (Server) | `redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` | `docker-compose.yml` |
 | Arq | `>=0.26.1,<0.27.0` | `apps/api/pyproject.toml` |
 | tree-sitter | `>=0.23.0,<0.25.0` | `apps/api/pyproject.toml` |
 | Anthropic SDK | `>=0.40.0,<0.46.0` | `apps/api/pyproject.toml` |
@@ -98,8 +98,8 @@ Generated from lockfiles and runtime configs by `scripts/print_versions.py` and 
 | WeasyPrint (Linux PDF) | `>=63.0,<64.0` | `apps/api/pyproject.toml` |
 | fpdf2 (PDF fallback) | `>=2.8.1,<3.0.0` | `apps/api/pyproject.toml` |
 | python-docx (DOCX) | `>=1.1.2,<2.0.0` | `apps/api/pyproject.toml` |
-| API Docker base image | `python:3.12-slim` | `apps/api/Dockerfile` |
-| Web Docker base image | `node:22-alpine` | `apps/web/Dockerfile` |
+| API Docker base image | `python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016` | `apps/api/Dockerfile` |
+| Web Docker base image | `node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694` | `apps/web/Dockerfile` |
 <!-- VERSIONS_TABLE_END -->
 
 ## Browser support
@@ -116,34 +116,46 @@ Tested locally via Playwright `1.49.1` with Chromium `159.0` (`wcag2a`, `wcag2aa
 
 | Platform | Architecture | Docker Compose path | Native dev path | PDF renderer | Verification status |
 | --- | --- | --- | --- | --- | --- |
-| Linux | `x86_64`, `arm64` | Primary | Supported | `WeasyPrint` | CI (`ubuntu-latest`) |
-| macOS | Intel, Apple Silicon (`arm64`) | Primary | Supported | `WeasyPrint` or `fpdf2` | CI (`macos-latest`, pending Item 4 matrix) |
-| Windows 10 / 11 | `x86_64` | WSL2 + Docker Desktop (recommended) or Docker Desktop | Supported | `fpdf2` fallback | Verified locally on Windows 11 |
+| Linux | `x86_64`, `arm64` | Primary (pinned multi-arch digests) | Supported | `WeasyPrint` + bundled `DejaVu` fonts | CI (`ubuntu-latest`) unit, web, and Docker E2E |
+| macOS | Intel, Apple Silicon (`arm64`) | Primary (native `linux/arm64` images) | Supported (`scripts/dev.py`) | `WeasyPrint` or `fpdf2` + bundled fonts | CI (`macos-latest`) unit and web tests |
+| Windows 10 / 11 | `x86_64` | WSL2 + Docker Desktop (recommended) or Docker Desktop | Supported (`scripts/dev.py`) | `fpdf2` + bundled fonts | CI (`windows-latest`) + verified locally on Windows 11 |
 
 ## Quick start per operating system
+
+Use the cross-platform runner (`python scripts/dev.py <command>`) or equivalent raw commands (`make` is an optional wrapper on POSIX/WSL2):
 
 ### Linux (`bash`)
 
 ```bash
-cp .env.example .env
-# Optional for offline evaluation without API keys: set LLM_PROVIDER=fake and EMBEDDING_PROVIDER=fake
-docker compose up --build
+python3 scripts/dev.py setup
+python3 scripts/dev.py doctor
+python3 scripts/dev.py up
 ```
 
 ### macOS (`zsh` or `bash`)
 
 ```bash
-cp .env.example .env
-docker compose up --build
+python3 scripts/dev.py setup
+python3 scripts/dev.py doctor
+python3 scripts/dev.py up
 ```
 
 ### Windows (PowerShell or WSL2)
 
-Using WSL2 Ubuntu terminal is recommended (`git config --global core.longpaths true`):
+Using WSL2 Ubuntu is recommended (`git config --global core.longpaths true`):
 
 ```powershell
-Copy-Item .env.example .env
-docker compose up --build
+python scripts/dev.py setup
+python scripts/dev.py doctor
+python scripts/dev.py up
+```
+
+Equivalent raw Docker Compose commands (`cp .env.example .env` first):
+
+```bash
+docker compose up --build -d
+docker compose logs -f
+docker compose down
 ```
 
 - Web UI: `http://localhost:3000`
@@ -168,6 +180,10 @@ Every setting in `.env.example` and `apps/api/app/core/config.py`:
 | `APP_NAME` | `SourceWise` | No | Application display name |
 | `LOG_LEVEL` | `INFO` | No | Structured log verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
 | `DEBUG` | `false` | Yes (prod `false`) | Enables verbose debug behavior (rejected if `true` in production) |
+| `POSTGRES_PORT` | `5432` | No | Host port mapped to PostgreSQL (`docker-compose.yml`) |
+| `REDIS_PORT` | `6379` | No | Host port mapped to Redis (`docker-compose.yml`) |
+| `API_PORT` | `8000` | No | Host port mapped to FastAPI API (`docker-compose.yml`) |
+| `WEB_PORT` | `3000` | No | Host port mapped to Next.js web server (`docker-compose.yml`) |
 | `DATABASE_URL` | `postgresql+asyncpg://sourcewise:sourcewise_dev_password@localhost:5432/sourcewise` | Yes | Async SQLAlchemy PostgreSQL connection string |
 | `REDIS_URL` | `redis://localhost:6379/0` | Yes | Redis URL for Arq job queue and sliding-window rate limits |
 | `JWT_SECRET_KEY` | dev placeholder | Yes (prod) | 32+ character HS256 signing key (unsafe default rejected in production) |

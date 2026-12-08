@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { Background, Controls, type Edge, type Node, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
@@ -18,6 +18,10 @@ export interface GraphEdgeDTO {
   confidence: number;
 }
 
+function escapeAttr(val: string): string {
+  return val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
 export function ModuleFlowGraph({
   nodes,
   edges,
@@ -25,8 +29,13 @@ export function ModuleFlowGraph({
   nodes: GraphNodeDTO[];
   edges: GraphEdgeDTO[];
 }) {
+  const scopeId = useId().replace(/:/g, "");
+  const scopeClass = `sw-flow-${scopeId}`;
   const [mobileMode, setMobileMode] = useState<"list" | "graph">("list");
-  const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  const activeNodeId = hoveredNodeId || selectedNodeId;
 
   const labelById = useMemo(() => {
     const map = new Map<string, string>();
@@ -34,69 +43,93 @@ export function ModuleFlowGraph({
     return map;
   }, [nodes]);
 
-  const connectedIds = useMemo(() => {
-    if (!activeNodeId) return null;
-    const set = new Set<string>([activeNodeId]);
-    for (const e of edges) {
-      if (e.source === activeNodeId) set.add(e.target);
-      if (e.target === activeNodeId) set.add(e.source);
-    }
-    return set;
-  }, [activeNodeId, edges]);
-
   const rfNodes = useMemo<Node[]>(() => {
     const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
-    return nodes.map((n, idx) => {
-      const isSelected = activeNodeId === n.id;
-      const isConnected = connectedIds ? connectedIds.has(n.id) : true;
-      return {
-        id: n.id,
-        position: {
-          x: (idx % cols) * 240,
-          y: Math.floor(idx / cols) * 110,
-        },
-        data: {
-          label: `${n.label} (${n.type})`,
-        },
-        style: {
-          boxSizing: "border-box" as const,
-          borderRadius: 10,
-          border: isSelected ? "1px solid var(--accent)" : "1px solid var(--border-strong)",
-          background: isSelected ? "var(--accent-wash)" : "var(--surface)",
-          color: "var(--text)",
-          opacity: isConnected ? 1 : 0.45,
-          fontSize: 13,
-          padding: "8px 12px",
-          width: 220,
-          boxShadow: isSelected ? "0 0 0 2px var(--accent), var(--shadow-2)" : "var(--shadow-1)",
-          transition: "opacity 120ms ease, background-color 120ms ease, box-shadow 120ms ease",
-        },
-      };
-    });
-  }, [nodes, activeNodeId, connectedIds]);
+    return nodes.map((n, idx) => ({
+      id: n.id,
+      position: {
+        x: (idx % cols) * 240,
+        y: Math.floor(idx / cols) * 110,
+      },
+      data: {
+        label: `${n.label} (${n.type})`,
+      },
+      style: {
+        boxSizing: "border-box" as const,
+        borderRadius: 10,
+        border: "1px solid var(--border-strong)",
+        background: "var(--surface)",
+        color: "var(--text)",
+        fontSize: 13,
+        padding: "8px 12px",
+        width: 220,
+        boxShadow: "var(--shadow-1)",
+      },
+    }));
+  }, [nodes]);
 
   const rfEdges = useMemo<Edge[]>(
     () =>
-      edges.map((e) => {
-        const linked = !activeNodeId || e.source === activeNodeId || e.target === activeNodeId;
-        return {
-          id: e.id,
-          source: e.source,
-          target: e.target,
-          label: e.edge_type,
-          style: {
-            stroke: linked && activeNodeId ? "var(--accent)" : "var(--text-muted)",
-            strokeWidth: linked && activeNodeId ? 2 : 1.25,
-            opacity: linked ? 1 : 0.25,
-          },
-          labelStyle: { fontSize: 10, fill: "var(--text-secondary)" },
-        };
-      }),
-    [edges, activeNodeId]
+      edges.map((e) => ({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        label: e.edge_type,
+        style: {
+          stroke: "var(--text-muted)",
+          strokeWidth: 1.25,
+        },
+        labelStyle: { fontSize: 10, fill: "var(--text-secondary)" },
+      })),
+    [edges]
   );
 
+  // Highlight active and connected nodes purely via scoped CSS so React Flow never re-mounts DOM nodes on hover.
+  const highlightCss = useMemo(() => {
+    if (!activeNodeId) return "";
+    const connectedNodes = new Set<string>([activeNodeId]);
+    const connectedEdges = new Set<string>();
+    for (const e of edges) {
+      if (e.source === activeNodeId) {
+        connectedNodes.add(e.target);
+        connectedEdges.add(e.id);
+      }
+      if (e.target === activeNodeId) {
+        connectedNodes.add(e.source);
+        connectedEdges.add(e.id);
+      }
+    }
+
+    const nodeRules = Array.from(connectedNodes)
+      .map((id) => `.${scopeClass} .react-flow__node[data-id="${escapeAttr(id)}"] { opacity: 1; }`)
+      .join("\n");
+
+    const edgeRules = Array.from(connectedEdges)
+      .map(
+        (id) =>
+          `.${scopeClass} .react-flow__edge[data-id="${escapeAttr(id)}"] { opacity: 1; }
+.${scopeClass} .react-flow__edge[data-id="${escapeAttr(id)}"] .react-flow__edge-path { stroke: var(--accent); stroke-width: 2px; }`
+      )
+      .join("\n");
+
+    const activeSel = `.${scopeClass} .react-flow__node[data-id="${escapeAttr(activeNodeId)}"]`;
+    return `
+.${scopeClass} .react-flow__node { opacity: 0.42; transition: opacity 120ms ease; }
+.${scopeClass} .react-flow__edge { opacity: 0.25; transition: opacity 120ms ease; }
+${nodeRules}
+${edgeRules}
+${activeSel} {
+  opacity: 1 !important;
+  border-color: var(--accent) !important;
+  background: var(--accent-wash) !important;
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-2) !important;
+}`;
+  }, [activeNodeId, edges, scopeClass]);
+
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${scopeClass}`}>
+      {highlightCss ? <style>{highlightCss}</style> : null}
+
       <div className="flex items-center justify-between gap-2 md:hidden">
         <span className="text-[12px] font-medium text-text-secondary">
           {nodes.length} nodes, {edges.length} edges
@@ -155,10 +188,15 @@ export function ModuleFlowGraph({
           panOnDrag
           zoomOnPinch
           zoomOnScroll
-          onNodeMouseEnter={(_, node) => setActiveNodeId(node.id)}
-          onNodeMouseLeave={() => setActiveNodeId(null)}
-          onNodeClick={(_, node) => setActiveNodeId((prev) => (prev === node.id ? null : node.id))}
-          onPaneClick={() => setActiveNodeId(null)}
+          onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
+          onNodeMouseLeave={() => setHoveredNodeId(null)}
+          onNodeClick={(_, node) =>
+            setSelectedNodeId((prev) => (prev === node.id ? null : node.id))
+          }
+          onPaneClick={() => {
+            setHoveredNodeId(null);
+            setSelectedNodeId(null);
+          }}
         >
           <Background />
           <Controls />

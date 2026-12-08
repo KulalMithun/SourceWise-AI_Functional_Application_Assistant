@@ -164,6 +164,15 @@ export default function ProjectKnowledgePage() {
           <EmptyState
             title="No knowledge items match this filter"
             description="Try switching tabs, clearing the module filter, or re-running ingestion."
+            actionLabel={moduleFilter || activeTab !== "all" ? "Clear filters" : undefined}
+            onAction={
+              moduleFilter || activeTab !== "all"
+                ? () => {
+                    setModuleFilter("");
+                    setActiveTab("all");
+                  }
+                : undefined
+            }
           />
         ) : (
           <DataTable

@@ -501,6 +501,36 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
       await expectNoHorizontalScroll(page);
       await expectZeroAxeViolations(page);
 
+      await page.getByRole("link", { name: "Knowledge Explorer" }).click();
+      await expect(page.getByRole("heading", { name: "Knowledge Explorer" })).toBeVisible();
+      const moduleFilterBtn = page.getByRole("button", { name: /Filter by module:/ });
+      await moduleFilterBtn.click();
+      await page.getByRole("option", { name: "Purchase Orders" }).click();
+      await expect(page.locator("tbody tr").first()).toBeVisible({ timeout: 10000 });
+      await moduleFilterBtn.click();
+      await page.getByRole("option", { name: "All modules" }).click();
+      await page.getByRole("tab", { name: "Module Dependency Graph" }).click();
+      const graphNode = page.locator(".react-flow__node").first();
+      await expect(graphNode).toBeVisible({ timeout: 10000 });
+      const nodeBox = await graphNode.boundingBox();
+      await page.evaluate(() => {
+        (window as unknown as { __graphMuts?: number }).__graphMuts = 0;
+        const el = document.querySelector(".react-flow__renderer");
+        if (!el) return;
+        new MutationObserver((m) => {
+          (window as unknown as { __graphMuts?: number }).__graphMuts =
+            ((window as unknown as { __graphMuts?: number }).__graphMuts || 0) + m.length;
+        }).observe(el, { attributes: true, subtree: true, childList: true });
+      });
+      if (nodeBox) {
+        await page.mouse.move(nodeBox.x + nodeBox.width / 2, nodeBox.y + nodeBox.height / 2);
+        await page.waitForTimeout(400);
+      }
+      const graphMuts = await page.evaluate(
+        () => (window as unknown as { __graphMuts?: number }).__graphMuts || 0
+      );
+      expect(graphMuts).toBeLessThan(50);
+
       await page.getByRole("link", { name: "Documents" }).click();
       await page.getByRole("button", { name: "Generate Documentation" }).click();
       await expect(page.getByRole("link", { name: "DOCX" }).first()).toBeVisible({

@@ -90,7 +90,7 @@ export function DataTable<T>({
         {visible.map((row) => (
           <div
             key={rowKey(row)}
-            className="space-y-2 rounded-panel border border-border bg-surface p-3.5"
+            className="space-y-2 rounded-panel border border-border bg-surface p-3.5 shadow-elev-1"
           >
             {columns.map((col) => (
               <div key={col.key} className="space-y-0.5">
@@ -104,14 +104,14 @@ export function DataTable<T>({
         ))}
       </div>
 
-      <div className="hidden overflow-x-auto rounded-panel border border-border bg-surface md:block">
+      <div className="hidden overflow-x-auto rounded-panel border border-border bg-surface shadow-elev-1 md:block">
         <table className="w-full border-collapse text-left text-[13px]">
           <thead className="sticky top-0 bg-surface-subtle text-[12px] font-semibold text-text-secondary">
             <tr>
               {columns.map((col, idx) => (
                 <th
                   key={col.key}
-                  className={`border-b border-border px-3 py-2.5 ${
+                  className={`border-b border-border px-4 py-3 ${
                     idx === 0 ? "sticky left-0 z-10 bg-surface-subtle" : ""
                   }`}
                 >
@@ -139,12 +139,15 @@ export function DataTable<T>({
           </thead>
           <tbody className="divide-y divide-border">
             {visible.map((row) => (
-              <tr key={rowKey(row)} className="hover:bg-surface-subtle/60">
+              <tr
+                key={rowKey(row)}
+                className="group transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle/60"
+              >
                 {columns.map((col, idx) => (
                   <td
                     key={col.key}
-                    className={`px-3 py-2.5 align-top text-text ${
-                      idx === 0 ? "sticky left-0 bg-surface" : ""
+                    className={`min-h-[52px] px-4 py-3.5 align-top text-text ${
+                      idx === 0 ? "sticky left-0 bg-surface group-hover:bg-surface-subtle/60" : ""
                     }`}
                   >
                     {col.render(row)}

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertCircle, FolderOpen, Lock, AlertTriangle } from "lucide-react";
+import { AlertCircle, Lock, AlertTriangle } from "lucide-react";
 import {
   buildBugReportUrl,
   fetchVersionInfo,
@@ -17,8 +17,14 @@ export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
-          className="h-14 w-full rounded-panel border border-border bg-surface-subtle opacity-70"
-        />
+          className="sw-shimmer rounded-panel border border-border bg-surface p-4 shadow-elev-1"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="h-3.5 w-1/3 rounded-full bg-surface-subtle" />
+            <div className="h-5 w-16 rounded-full bg-surface-subtle" />
+          </div>
+          <div className="mt-3 h-3 w-3/4 rounded-full bg-surface-subtle" />
+        </div>
       ))}
       <span className="sr-only">Loading...</span>
     </div>
@@ -38,13 +44,63 @@ export function EmptyState({
 }) {
   return (
     <Panel className="p-8 text-center">
-      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-panel border border-border bg-surface-subtle text-text-secondary">
-        <FolderOpen className="h-4 w-4" strokeWidth={1.5} />
+      <div className="mx-auto flex h-16 w-20 items-center justify-center rounded-panel border border-border bg-accent-wash/50">
+        <svg
+          width="52"
+          height="40"
+          viewBox="0 0 52 40"
+          fill="none"
+          aria-hidden="true"
+          className="text-border-strong"
+        >
+          <rect
+            x="4"
+            y="6"
+            width="28"
+            height="28"
+            rx="4"
+            fill="var(--surface)"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+          <line
+            x1="10"
+            y1="14"
+            x2="26"
+            y2="14"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <line
+            x1="10"
+            y1="20"
+            x2="22"
+            y2="20"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <circle
+            cx="38"
+            cy="22"
+            r="10"
+            fill="var(--accent-wash)"
+            stroke="var(--accent)"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M35 22H41M38 19V25"
+            stroke="var(--accent)"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
       </div>
-      <h3 className="mt-3 text-[16px] font-semibold text-text">{title}</h3>
-      <p className="mx-auto mt-1 max-w-md text-[13px] text-text-secondary">{description}</p>
+      <h3 className="mt-4 text-[17px] font-semibold text-text">{title}</h3>
+      <p className="mx-auto mt-1.5 max-w-md text-[14px] text-text-secondary">{description}</p>
       {actionLabel && onAction ? (
-        <div className="mt-4">
+        <div className="mt-5">
           <Button variant="primary" onClick={onAction}>
             {actionLabel}
           </Button>

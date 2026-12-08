@@ -112,32 +112,41 @@ export function AppShell({
     : [];
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between p-3">
-      <div className="space-y-5">
+    <div className="flex h-full flex-col justify-between p-4">
+      <div className="space-y-6">
         <div className="flex items-center justify-between px-2">
-          <Link href="/projects" className="text-[15px] font-semibold tracking-tight text-text">
-            SourceWise
+          <Link
+            href="/projects"
+            className="flex items-center gap-2 text-[16px] font-semibold tracking-tight text-text"
+          >
+            <span
+              className="inline-flex h-6 w-6 items-center justify-center rounded-control bg-accent-solid text-[12px] font-bold text-white"
+              aria-hidden="true"
+            >
+              S
+            </span>
+            <span>SourceWise</span>
           </Link>
-          <span className="rounded-control border border-border px-1.5 py-0.5 text-[11px] font-medium text-text-muted">
+          <span className="rounded-full border border-border bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-text-muted">
             v1
           </span>
         </div>
 
         <nav aria-label="Workspace navigation" className="space-y-1">
-          <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+          <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
             Workspace
           </p>
           <Link
             href="/projects"
             onClick={() => setMobileOpen(false)}
             className={cn(
-              "flex items-center gap-2.5 rounded-control px-2.5 py-1.5 text-[13px] font-medium",
+              "flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] font-medium transition-colors duration-[var(--motion-fast)]",
               pathname === "/projects"
-                ? "bg-accent-tint text-accent"
+                ? "bg-accent-wash text-accent shadow-elev-1"
                 : "text-text-secondary hover:bg-surface-subtle hover:text-text"
             )}
           >
-            <FolderKanban className="h-4 w-4" strokeWidth={1.5} />
+            <FolderKanban className="h-[18px] w-[18px]" strokeWidth={1.75} />
             Projects
           </Link>
           {user.role === "admin" ? (
@@ -145,13 +154,13 @@ export function AppShell({
               href="/admin"
               onClick={() => setMobileOpen(false)}
               className={cn(
-                "flex items-center gap-2.5 rounded-control px-2.5 py-1.5 text-[13px] font-medium",
+                "flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] font-medium transition-colors duration-[var(--motion-fast)]",
                 pathname.startsWith("/admin")
-                  ? "bg-accent-tint text-accent"
+                  ? "bg-accent-wash text-accent shadow-elev-1"
                   : "text-text-secondary hover:bg-surface-subtle hover:text-text"
               )}
             >
-              <Shield className="h-4 w-4" strokeWidth={1.5} />
+              <Shield className="h-[18px] w-[18px]" strokeWidth={1.75} />
               Admin & Access
             </Link>
           ) : null}
@@ -159,35 +168,50 @@ export function AppShell({
             href="/settings"
             onClick={() => setMobileOpen(false)}
             className={cn(
-              "flex items-center gap-2.5 rounded-control px-2.5 py-1.5 text-[13px] font-medium",
+              "flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] font-medium transition-colors duration-[var(--motion-fast)]",
               pathname.startsWith("/settings")
-                ? "bg-accent-tint text-accent"
+                ? "bg-accent-wash text-accent shadow-elev-1"
                 : "text-text-secondary hover:bg-surface-subtle hover:text-text"
             )}
           >
-            <Settings className="h-4 w-4" strokeWidth={1.5} />
+            <Settings className="h-[18px] w-[18px]" strokeWidth={1.75} />
             Settings
           </Link>
           <Link
             href="/design-system"
             onClick={() => setMobileOpen(false)}
             className={cn(
-              "flex items-center gap-2.5 rounded-control px-2.5 py-1.5 text-[13px] font-medium",
+              "flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] font-medium transition-colors duration-[var(--motion-fast)]",
               pathname.startsWith("/design-system")
-                ? "bg-accent-tint text-accent"
+                ? "bg-accent-wash text-accent shadow-elev-1"
                 : "text-text-secondary hover:bg-surface-subtle hover:text-text"
             )}
           >
-            <Palette className="h-4 w-4" strokeWidth={1.5} />
+            <Palette className="h-[18px] w-[18px]" strokeWidth={1.75} />
             Design System
           </Link>
         </nav>
 
         {projectNav.length > 0 ? (
           <nav aria-label="Active project navigation" className="space-y-1">
-            <p className="truncate px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-              {activeProject?.name || "Project"}
-            </p>
+            <div className="flex items-center justify-between gap-2 px-2.5 pb-1">
+              <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                {activeProject?.name || "Project"}
+              </p>
+              {activeProject ? (
+                <span
+                  className={cn(
+                    "h-2 w-2 shrink-0 rounded-full",
+                    activeProject.status === "ready"
+                      ? "bg-success"
+                      : activeProject.status === "failed"
+                        ? "bg-danger"
+                        : "bg-info sw-pulse-dot"
+                  )}
+                  title={`Project status: ${activeProject.status}`}
+                />
+              ) : null}
+            </div>
             {projectNav.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
@@ -197,13 +221,13 @@ export function AppShell({
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-control px-2.5 py-1.5 text-[13px] font-medium",
+                    "flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] font-medium transition-colors duration-[var(--motion-fast)]",
                     active
-                      ? "bg-accent-tint text-accent"
+                      ? "bg-accent-wash text-accent shadow-elev-1"
                       : "text-text-secondary hover:bg-surface-subtle hover:text-text"
                   )}
                 >
-                  <Icon className="h-4 w-4" strokeWidth={1.5} />
+                  <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
                   {item.label}
                 </Link>
               );
@@ -212,12 +236,24 @@ export function AppShell({
         ) : null}
       </div>
 
-      <div className="border-t border-border pt-3">
-        <div className="px-2 pb-2">
-          <p className="truncate text-[13px] font-medium text-text">{user.full_name}</p>
-          <p className="truncate text-[12px] text-text-muted">
-            {user.email} · {user.role}
-          </p>
+      <div className="border-t border-border pt-3.5">
+        <div className="flex items-center gap-2.5 px-2 pb-2.5">
+          <span
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-accent-wash text-[12px] font-semibold uppercase text-accent"
+            aria-hidden="true"
+          >
+            {user.full_name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((part) => part[0] || "")
+              .join("") || "U"}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-medium text-text">{user.full_name}</p>
+            <p className="truncate text-[12px] text-text-muted">
+              {user.email} · {user.role}
+            </p>
+          </div>
         </div>
         <button
           type="button"
@@ -225,9 +261,9 @@ export function AppShell({
             await logout();
             router.replace("/login");
           }}
-          className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-[13px] text-text-secondary hover:bg-surface-subtle hover:text-text"
+          className="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-[13px] text-text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text"
         >
-          <LogOut className="h-4 w-4" strokeWidth={1.5} />
+          <LogOut className="h-[18px] w-[18px]" strokeWidth={1.75} />
           Sign out
         </button>
       </div>
@@ -244,7 +280,7 @@ export function AppShell({
       </a>
 
       {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r border-border bg-surface lg:block">
+      <aside className="hidden w-[264px] shrink-0 border-r border-border bg-surface lg:block">
         {sidebarContent}
       </aside>
 
@@ -287,7 +323,7 @@ export function AppShell({
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-12 items-center justify-between gap-2 border-b border-border bg-surface px-3 pt-[env(safe-area-inset-top)] sm:px-4">
+        <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-border bg-surface px-4 pt-[env(safe-area-inset-top)] shadow-elev-1 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               ref={menuBtnRef}
@@ -298,34 +334,56 @@ export function AppShell({
               aria-expanded={mobileOpen}
             >
               {mobileOpen ? (
-                <X className="h-4 w-4" strokeWidth={1.5} />
+                <X className="h-[18px] w-[18px]" strokeWidth={1.75} />
               ) : (
-                <Menu className="h-4 w-4" strokeWidth={1.5} />
+                <Menu className="h-[18px] w-[18px]" strokeWidth={1.75} />
               )}
             </button>
 
             {projects.length > 0 ? (
-              <label className="flex items-center gap-2 text-[13px]">
-                <span className="sr-only">Switch project</span>
-                <select
-                  aria-label="Switch project"
-                  value={projectId || ""}
-                  onChange={(e) => {
-                    if (e.target.value) router.push(`/projects/${e.target.value}`);
-                  }}
-                  className="min-h-[44px] sm:min-h-[32px] max-w-[165px] sm:max-w-[220px] rounded-control border border-border bg-surface px-2.5 text-[16px] sm:text-[13px] text-text"
-                >
-                  <option value="" disabled>
-                    Select a project...
-                  </option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
+              <div className="flex min-w-0 items-center gap-2">
+                <label className="flex items-center gap-2 text-[13px]">
+                  <span className="sr-only">Switch project</span>
+                  <select
+                    aria-label="Switch project"
+                    value={projectId || ""}
+                    onChange={(e) => {
+                      if (e.target.value) router.push(`/projects/${e.target.value}`);
+                    }}
+                    className="min-h-[44px] sm:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] max-w-[165px] sm:max-w-[230px] rounded-control border border-border bg-surface px-2.5 text-[16px] sm:text-[13px] text-text"
+                  >
+                    <option value="" disabled>
+                      Select a project...
                     </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {activeProject ? (
+                  <span className="hidden items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-2.5 py-0.5 text-[12px] text-text-secondary md:inline-flex">
+                    <span
+                      className={cn(
+                        "h-2 w-2 rounded-full",
+                        activeProject.status === "ready"
+                          ? "bg-success"
+                          : activeProject.status === "failed"
+                            ? "bg-danger"
+                            : "bg-info sw-pulse-dot"
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="capitalize">{activeProject.status}</span>
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <span className="text-[13px] font-medium text-text-secondary">
+                Functional Application Assistant
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -333,13 +391,13 @@ export function AppShell({
             <button
               type="button"
               onClick={toggleTheme}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-border bg-surface text-text-secondary hover:bg-surface-subtle hover:text-text sm:h-8 sm:w-8"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-border bg-surface text-text-secondary shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text sm:h-9 sm:w-9 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             >
               {theme === "dark" ? (
-                <Sun className="h-4 w-4" strokeWidth={1.5} />
+                <Sun className="h-[18px] w-[18px]" strokeWidth={1.75} />
               ) : (
-                <Moon className="h-4 w-4" strokeWidth={1.5} />
+                <Moon className="h-[18px] w-[18px]" strokeWidth={1.75} />
               )}
             </button>
           </div>
@@ -348,9 +406,11 @@ export function AppShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6"
+          className="mx-auto w-full max-w-[1280px] flex-1 px-6 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:px-8"
         >
-          {children}
+          <div key={pathname} className="sw-page-enter">
+            {children}
+          </div>
         </main>
       </div>
     </div>

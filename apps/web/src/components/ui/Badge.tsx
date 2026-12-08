@@ -24,7 +24,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-control border px-2 py-0.5 text-[12px] font-medium leading-4 tabular-nums",
+        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] font-medium leading-4 tabular-nums",
         TONE_STYLES[tone],
         className
       )}

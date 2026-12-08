@@ -89,10 +89,10 @@ export function CommandPalette({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="hidden h-8 items-center gap-2 rounded-control border border-border bg-surface-subtle px-2.5 text-[12px] text-text-secondary hover:text-text sm:inline-flex"
+        className="hidden h-9 items-center gap-2 rounded-control border border-border bg-surface-subtle px-2.5 text-[12px] text-text-secondary transition-colors duration-[var(--motion-fast)] hover:text-text sm:inline-flex [@media(pointer:coarse)]:min-h-[44px]"
         title="Open command palette"
       >
-        <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
+        <Search className="h-[18px] w-[18px]" strokeWidth={1.75} />
         <span>Quick jump</span>
         <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px]">
           Ctrl+K
@@ -110,7 +110,7 @@ export function CommandPalette({
       onClick={() => setOpen(false)}
     >
       <div
-        className="flex h-[100dvh] w-full flex-col bg-surface sm:h-auto sm:max-w-lg sm:rounded-panel sm:border sm:border-border sm:shadow-lg"
+        className="flex h-[100dvh] w-full flex-col bg-surface sm:h-auto sm:max-w-lg sm:rounded-dialog sm:border sm:border-border sm:shadow-elev-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">

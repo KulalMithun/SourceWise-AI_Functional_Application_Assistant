@@ -15,6 +15,13 @@ This guide covers role definitions, user management, project access mapping, usa
 3. Under **Project Access Mapping**, choose a project and grant or revoke individual users. Server-side authorization enforces membership on every `/api/v1/projects/{project_id}/*` endpoint.
 4. Deactivating a user immediately revokes all active refresh/access sessions.
 
+## Password Recovery Administration
+
+- Click **Send reset link** on an active user row (`POST /api/v1/admin/users/{id}/reset-link`) to send a 30-minute one-time recovery email (`admin.user_reset_link_issued` in the audit log).
+- When `EMAIL_PROVIDER=disabled` or `console`, the admin UI displays the generated one-time URL once so the administrator can share it securely.
+- Click **Set password** to assign a new password directly and revoke all existing sessions immediately.
+- Password resets and password links are blocked for the seeded read-only demo viewer account (`DEMO_READONLY_EMAIL`).
+
 ## Audit Logs & Usage Tracking
 
 - **Security & Functional Audit Log**: Inspect `auth.login_succeeded`, `auth.login_failed`, `auth.logout_all`, `project.connected`, `project.deleted`, `admin.project_access_granted`, `qa.question_asked`, `impact.analyzed`, and `document.downloaded`.

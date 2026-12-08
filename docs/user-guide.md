@@ -37,3 +37,10 @@ Open **Documents**, pick a template (`Functional Help Guide`, `Module Specificat
 ## 6. Knowledge Explorer
 
 Use **Knowledge Explorer** to search and filter extracted Modules, Business Rules, Roles & Permissions, Entities, Integrations, and the interactive **Module Dependency Graph** (`Ctrl+K` / `Cmd+K` opens quick navigation from anywhere).
+
+## 7. Password Recovery
+
+1. On the sign-in screen (`/login`), select **Forgot password?** to open `/forgot-password`.
+2. Enter your work email and submit. For privacy, the confirmation banner does not reveal whether an email is registered.
+3. Open the one-time reset link sent to your inbox (valid for 30 minutes) to set a new password that meets the complexity rules (`10+` characters, mixed case, number or symbol, not matching your email).
+4. Completing a reset signs out all active browser sessions across devices and clears temporary login lockouts. The seeded read-only demo account (`demo.pm@sourcewise.dev`) cannot have its password changed or reset.

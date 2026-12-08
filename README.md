@@ -91,6 +91,7 @@ Generated from lockfiles and runtime configs by `scripts/print_versions.py` and 
 | PostgreSQL + pgvector (DB) | `pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f` | `docker-compose.yml` |
 | pgvector (Python) | `>=0.3.6,<0.4.0` | `apps/api/pyproject.toml` |
 | Redis (Server) | `redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` | `docker-compose.yml` |
+| Mailpit (Dev SMTP) | `axllent/mailpit:v1.27.11@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68` | `docker-compose.yml` |
 | Arq | `>=0.26.1,<0.27.0` | `apps/api/pyproject.toml` |
 | tree-sitter | `>=0.23.0,<0.25.0` | `apps/api/pyproject.toml` |
 | Anthropic SDK | `>=0.40.0,<0.46.0` | `apps/api/pyproject.toml` |
@@ -160,6 +161,7 @@ docker compose down
 
 - Web UI: `http://localhost:3000`
 - API OpenAPI Docs: `http://localhost:8000/api/docs`
+- Mailpit Inbox (local SMTP capture): `http://localhost:8025`
 - Seeded accounts (`make seed` runs automatically via `migrate` service):
   - **Admin**: `admin@sourcewise.dev` / `AdminPassw0rd!`
   - **Member A (Northstar ERP only)**: `usera@sourcewise.dev` / `MemberAPass0rd!`
@@ -223,6 +225,17 @@ Every setting in `.env.example` and `apps/api/app/core/config.py`:
 | `LANGFUSE_HOST` | `""` | No | Optional self-hosted Langfuse endpoint |
 | `DEMO_MODE` | `false` | No | Enables read-only public demo guidance on `/login` |
 | `DEMO_READONLY_EMAIL` | `demo.pm@sourcewise.dev` | No | Email of the seeded read-only viewer account |
+| `EMAIL_PROVIDER` | `console` | Conditional (prod) | Password recovery transport: `console`, `smtp`, or `disabled` |
+| `EMAIL_FROM` | `SourceWise <no-reply@sourcewise.local>` | No | Sender address for password recovery and notification emails |
+| `SMTP_HOST` | `localhost` | Conditional | SMTP server hostname (required when `EMAIL_PROVIDER=smtp`; Compose uses `mailpit`) |
+| `SMTP_PORT` | `1025` | No | SMTP server port (`1025` for Mailpit, `587` or `465` for external SMTP) |
+| `SMTP_USER` | `""` | No | Optional SMTP authentication username |
+| `SMTP_PASSWORD` | `""` | No | Optional SMTP authentication password |
+| `SMTP_USE_TLS` | `false` | No | Enable TLS/STARTTLS for SMTP transport |
+| `MAILPIT_SMTP_PORT` | `1025` | No | Host port mapped to Mailpit SMTP (`docker-compose.yml`) |
+| `MAILPIT_UI_PORT` | `8025` | No | Host port mapped to Mailpit web UI (`docker-compose.yml`) |
+| `FRONTEND_BASE_URL` | `http://localhost:3000` | Yes | Base browser URL used when building password reset links |
+| `PASSWORD_RESET_TOKEN_TTL_MINUTES` | `30` | No | Lifetime in minutes for one-time password reset tokens |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000/api/v1` | Yes | Browser API base URL baked into Next.js bundle |
 | `NEXT_PUBLIC_APP_NAME` | `SourceWise` | No | Public UI title |
 | `INTERNAL_API_BASE_URL` | `http://api:8000/api/v1` | No | Container-to-container API base URL for Next.js SSR |

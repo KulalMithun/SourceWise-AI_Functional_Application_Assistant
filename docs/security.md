@@ -30,3 +30,10 @@ Repository PATs are encrypted using `cryptography.fernet.MultiFernet` (`app/core
 2. Move the current `TOKEN_ENCRYPTION_KEY` into `TOKEN_ENCRYPTION_PREVIOUS_KEYS` (comma-separated) and set `TOKEN_ENCRYPTION_KEY` to the new key.
 3. Restart API and Worker processes. Existing tokens decrypt transparently via `MultiFernet`.
 4. Re-encrypt all rows in `repo_credentials` using `TokenEncryptor.from_settings(settings).rotate(ciphertext)`, then remove the retired key from `TOKEN_ENCRYPTION_PREVIOUS_KEYS`.
+
+## Password Recovery Security Controls
+
+- **Zero account enumeration**: `POST /api/v1/auth/forgot-password` returns an identical response body regardless of whether the address exists and equalizes execution duration.
+- **Token storage & single use**: Reset tokens use 32-byte `secrets.token_urlsafe`, are hashed with SHA-256 before database storage (`password_reset_tokens`), expire in 30 minutes (`PASSWORD_RESET_TOKEN_TTL_MINUTES`), and invalidate prior unused tokens when re-issued.
+- **Transport & browser privacy**: Production refuses `EMAIL_PROVIDER=console`. `/reset-password` returns `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and strips `?token=` from browser history via `window.history.replaceState`.
+- **Rate limits & session revocation**: Requests are throttled by IP (`20/hr`) and email (`5/hr`). Completing a reset revokes all active `sessions` rows immediately, clears login lockouts, checks a common breached-password list plus email similarity, and emits `auth.password_reset_completed`.

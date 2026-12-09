@@ -6,6 +6,7 @@ Create Date: 2026-12-09 00:00:00.000000
 """
 
 from collections.abc import Sequence
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -19,7 +20,7 @@ depends_on: str | Sequence[str] | None = None
 def _add_column_if_missing(
     inspector: sa.Inspector,
     table_name: str,
-    column: sa.Column[object],
+    column: sa.Column[Any],
 ) -> None:
     existing = {col["name"] for col in inspector.get_columns(table_name)}
     if column.name not in existing:

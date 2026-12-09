@@ -7,6 +7,7 @@ import { useMutation } from "@tanstack/react-query";
 import { GitBranch } from "lucide-react";
 import { ApiProblemError, apiRequest } from "@/lib/api-client";
 import { AppShell } from "@/components/shell/AppShell";
+import { ProviderNotConfiguredNotice } from "@/components/shell/WorkspaceNotices";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelHeader } from "@/components/ui/Card";
@@ -16,6 +17,8 @@ import { MermaidDiagram } from "@/components/evidence/MermaidDiagram";
 interface ImpactResponse {
   proposed_change: string;
   analyzed_commit_sha: string | null;
+  llm_provider?: string | null;
+  llm_model?: string | null;
   current_behavior: string;
   how_currently_implemented: string;
   modules_involved: string[];
@@ -75,6 +78,8 @@ export default function ProjectImpactPage() {
             downstream dependencies.
           </p>
         </div>
+
+        <ProviderNotConfiguredNotice />
 
         <Panel className="p-4">
           <form
@@ -140,6 +145,11 @@ export default function ProjectImpactPage() {
                     </Badge>
                     {result.analyzed_commit_sha ? (
                       <Badge tone="neutral">commit {result.analyzed_commit_sha.slice(0, 7)}</Badge>
+                    ) : null}
+                    {result.llm_provider && result.llm_model ? (
+                      <Badge tone="neutral">
+                        {result.llm_provider} · {result.llm_model}
+                      </Badge>
                     ) : null}
                   </div>
                 </div>

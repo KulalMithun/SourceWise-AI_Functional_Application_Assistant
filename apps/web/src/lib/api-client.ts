@@ -143,9 +143,29 @@ export interface ProjectItem {
   module_count: number;
   rule_count: number;
   commits_behind?: number | null;
+  embedding_provider?: string | null;
+  embedding_model?: string | null;
+  embedding_dimensions?: number | null;
+  needs_reindex?: boolean;
+  reindex_reason?: string | null;
+  llm_configured?: boolean;
+  active_llm_provider?: string | null;
+  active_llm_model?: string | null;
   brief_json?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface LLMWorkspaceStatus {
+  configured: boolean;
+  source: string;
+  config_name: string;
+  provider: string;
+  bulk_model: string;
+  answer_model: string;
+  embedding_provider: string;
+  embedding_model: string;
+  embedding_dimensions: number;
 }
 
 export interface Paginated<T> {

@@ -13,6 +13,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { formatRelativeTime } from "@/lib/utils";
 import { AppShell } from "@/components/shell/AppShell";
+import { LLMProviderSettings } from "@/components/admin/LLMProviderSettings";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelHeader } from "@/components/ui/Card";
@@ -29,6 +30,14 @@ interface UsageSummary {
   by_project: Array<{
     project_id: string | null;
     project_name: string;
+    calls: number;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: number;
+  }>;
+  by_provider?: Array<{
+    provider: string;
+    model: string;
     calls: number;
     input_tokens: number;
     output_tokens: number;
@@ -258,46 +267,82 @@ export default function AdminPage() {
                 </Panel>
               </div>
 
-              {usageQuery.data.by_project.length > 0 ? (
-                <Panel>
-                  <PanelHeader
-                    title="Spend & Call Volume by Project"
-                    description="Direct model call volume and estimated spend per analyzed repository."
-                  />
-                  <div className="space-y-3 p-5">
-                    {(() => {
-                      const maxCalls = Math.max(
-                        1,
-                        ...usageQuery.data.by_project.map((item) => item.calls)
-                      );
-                      return usageQuery.data.by_project.map((proj) => {
-                        const widthPct = Math.max(4, Math.round((proj.calls / maxCalls) * 100));
-                        return (
-                          <div
-                            key={proj.project_id || proj.project_name}
-                            className="space-y-1 text-[13px]"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-medium text-text">{proj.project_name}</span>
-                              <span className="text-[12px] tabular-nums text-text-secondary">
-                                {proj.calls} calls · ${proj.cost_usd.toFixed(4)}
-                              </span>
-                            </div>
-                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle">
+              {usageQuery.data.by_project.length > 0 ||
+              (usageQuery.data.by_provider && usageQuery.data.by_provider.length > 0) ? (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {usageQuery.data.by_project.length > 0 ? (
+                    <Panel>
+                      <PanelHeader
+                        title="Spend & Call Volume by Project"
+                        description="Direct model call volume and estimated spend per analyzed repository."
+                      />
+                      <div className="space-y-3 p-5">
+                        {(() => {
+                          const maxCalls = Math.max(
+                            1,
+                            ...usageQuery.data.by_project.map((item) => item.calls)
+                          );
+                          return usageQuery.data.by_project.map((proj) => {
+                            const widthPct = Math.max(4, Math.round((proj.calls / maxCalls) * 100));
+                            return (
                               <div
-                                className="h-full rounded-full bg-accent transition-[width] duration-[var(--motion-slow)] ease-[var(--motion-ease)]"
-                                style={{ width: `${widthPct}%` }}
-                              />
+                                key={proj.project_id || proj.project_name}
+                                className="space-y-1 text-[13px]"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-medium text-text">{proj.project_name}</span>
+                                  <span className="text-[12px] tabular-nums text-text-secondary">
+                                    {proj.calls} calls · ${proj.cost_usd.toFixed(4)}
+                                  </span>
+                                </div>
+                                <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle">
+                                  <div
+                                    className="h-full rounded-full bg-accent transition-[width] duration-[var(--motion-slow)] ease-[var(--motion-ease)]"
+                                    style={{ width: `${widthPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    </Panel>
+                  ) : null}
+
+                  {usageQuery.data.by_provider && usageQuery.data.by_provider.length > 0 ? (
+                    <Panel>
+                      <PanelHeader
+                        title="Usage & Cost by Provider"
+                        description="Token consumption and estimated spend grouped by provider and model."
+                      />
+                      <div className="space-y-3 p-5">
+                        {usageQuery.data.by_provider.map((item) => (
+                          <div
+                            key={`${item.provider}-${item.model}`}
+                            className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5 text-[13px] last:border-b-0 last:pb-0"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-medium text-text">{item.provider}</span>{" "}
+                              <code className="font-mono text-[12px] text-text-secondary">
+                                {item.model}
+                              </code>
                             </div>
+                            <span className="text-[12px] tabular-nums text-text-secondary">
+                              {item.calls} calls ·{" "}
+                              {(item.input_tokens + item.output_tokens).toLocaleString()} tok · $
+                              {item.cost_usd.toFixed(4)}
+                            </span>
                           </div>
-                        );
-                      });
-                    })()}
-                  </div>
-                </Panel>
+                        ))}
+                      </div>
+                    </Panel>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ) : null}
+
+          <LLMProviderSettings projects={projectsQuery.data?.items || []} />
 
           {/* User Management + Create */}
           <Panel>

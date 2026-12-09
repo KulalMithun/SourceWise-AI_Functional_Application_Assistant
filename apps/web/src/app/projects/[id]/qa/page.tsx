@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, HelpCircle, Plus, Send, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { API_BASE_URL, ApiProblemError, apiRequest, getCookieValue } from "@/lib/api-client";
 import { AppShell } from "@/components/shell/AppShell";
+import { ProviderNotConfiguredNotice } from "@/components/shell/WorkspaceNotices";
 import { MermaidDiagram } from "@/components/evidence/MermaidDiagram";
 import { ShikiCodeViewer } from "@/components/evidence/ShikiCodeViewer";
 import { Badge, ConfidenceBadge } from "@/components/ui/Badge";
@@ -35,6 +36,8 @@ interface StructuredAnswer {
   is_not_enough_evidence: boolean;
   developer_questions?: string[];
   analyzed_commit_sha?: string | null;
+  llm_provider?: string | null;
+  llm_model?: string | null;
 }
 
 interface MessageItem {
@@ -250,6 +253,8 @@ export default function ProjectQAPage() {
           </Button>
         </div>
 
+        <ProviderNotConfiguredNotice />
+
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Left: Thread selector + Conversation + Input */}
           <div className="flex flex-col gap-3 lg:col-span-7">
@@ -328,6 +333,11 @@ export default function ProjectQAPage() {
                               {ans?.analyzed_commit_sha ? (
                                 <Badge tone="neutral">
                                   commit {ans.analyzed_commit_sha.slice(0, 7)}
+                                </Badge>
+                              ) : null}
+                              {ans?.llm_provider && ans?.llm_model ? (
+                                <Badge tone="neutral">
+                                  {ans.llm_provider} · {ans.llm_model}
                                 </Badge>
                               ) : null}
                             </div>

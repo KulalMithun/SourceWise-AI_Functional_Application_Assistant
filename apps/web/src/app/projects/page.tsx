@@ -9,6 +9,7 @@ import { ApiProblemError, apiRequest, type Paginated, type ProjectItem } from "@
 import { useAuth } from "@/lib/auth-context";
 import { formatRelativeTime, shortSha } from "@/lib/utils";
 import { AppShell } from "@/components/shell/AppShell";
+import { ProviderNotConfiguredNotice } from "@/components/shell/WorkspaceNotices";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelHeader } from "@/components/ui/Card";
@@ -142,6 +143,8 @@ export default function ProjectsPage() {
             </Button>
           ) : null}
         </div>
+
+        <ProviderNotConfiguredNotice />
 
         {wizardOpen && canModify ? (
           <Panel>
@@ -400,6 +403,10 @@ export default function ProjectsPage() {
                     </span>
                     {typeof p.commits_behind === "number" && p.commits_behind > 0 ? (
                       <Badge tone="warning">{p.commits_behind} commits behind</Badge>
+                    ) : null}
+                    {p.needs_reindex ? <Badge tone="warning">Re-index required</Badge> : null}
+                    {p.needs_reindex ? (
+                      <Badge tone="warning">Re-index required</Badge>
                     ) : null}
                   </div>
                 </div>

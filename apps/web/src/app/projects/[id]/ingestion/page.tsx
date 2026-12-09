@@ -33,6 +33,10 @@ interface IngestionRunItem {
   commit_sha?: string | null;
   status: string;
   error_message?: string | null;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  embedding_provider?: string | null;
+  embedding_model?: string | null;
   started_at?: string | null;
   completed_at?: string | null;
   created_at: string;
@@ -206,7 +210,15 @@ export default function ProjectIngestionPage() {
                   : ""
               }`}
               actions={
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeRun.llm_provider && activeRun.llm_model ? (
+                    <Badge tone="neutral">
+                      {activeRun.llm_provider} · {activeRun.llm_model}
+                    </Badge>
+                  ) : null}
+                  {activeRun.embedding_model ? (
+                    <Badge tone="neutral">emb: {activeRun.embedding_model}</Badge>
+                  ) : null}
                   <StatusBadge status={activeRun.status} />
                   {canModify && ["queued", "running"].includes(activeRun.status) ? (
                     <Button
@@ -252,6 +264,21 @@ export default function ProjectIngestionPage() {
                   />
                 </div>
               </div>
+
+              {activeRun.stages.some(
+                (st) =>
+                  st.status === "running" &&
+                  st.detail_message &&
+                  st.detail_message.toLowerCase().includes("rate limit")
+              ) ? (
+                <div
+                  role="status"
+                  className="rounded-control border border-warning/40 bg-warning-bg px-3 py-2 text-[13px] text-text"
+                >
+                  Waiting for provider rate limit. The job is queued with backoff and will resume
+                  automatically.
+                </div>
+              ) : null}
 
               {activeRun.error_message ? (
                 <div

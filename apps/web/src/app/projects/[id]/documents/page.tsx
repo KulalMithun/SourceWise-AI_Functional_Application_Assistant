@@ -20,6 +20,8 @@ interface GeneratedDocItem {
   template: string;
   prompt: string;
   commit_sha: string;
+  llm_provider?: string | null;
+  llm_model?: string | null;
   status: string;
   error_message?: string | null;
   created_at: string;
@@ -166,10 +168,15 @@ export default function ProjectDocumentsPage() {
                     className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                   >
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[14px] font-semibold text-text">{doc.title}</span>
                         <StatusBadge status={doc.status} />
                         <Badge tone="neutral">commit {shortSha(doc.commit_sha)}</Badge>
+                        {doc.llm_provider && doc.llm_model ? (
+                          <Badge tone="neutral">
+                            {doc.llm_provider} · {doc.llm_model}
+                          </Badge>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 text-[12px] text-text-secondary">
                         {doc.prompt} · {formatRelativeTime(doc.created_at)}

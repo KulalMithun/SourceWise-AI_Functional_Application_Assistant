@@ -20,9 +20,13 @@ import {
   Workflow,
   XCircle,
 } from "lucide-react";
-import { ApiProblemError, apiRequest } from "@/lib/api-client";
+import { ApiProblemError, apiRequest, type ProjectItem } from "@/lib/api-client";
 import { formatMiddleTruncate, shortSha } from "@/lib/utils";
 import { AppShell } from "@/components/shell/AppShell";
+import {
+  ProviderNotConfiguredNotice,
+  ReindexRequiredBanner,
+} from "@/components/shell/WorkspaceNotices";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Panel, PanelHeader } from "@/components/ui/Card";
 import { CountUpNumber } from "@/components/ui/CountUpNumber";
@@ -127,6 +131,12 @@ export default function ProjectBriefPage() {
     enabled: Boolean(projectId),
   });
 
+  const projectQuery = useQuery({
+    queryKey: ["project-detail-notice", projectId],
+    queryFn: () => apiRequest<ProjectItem>(`/projects/${projectId}`),
+    enabled: Boolean(projectId),
+  });
+
   const plainSummary = data?.brief.plain_summary;
 
   return (
@@ -196,6 +206,8 @@ export default function ProjectBriefPage() {
             />
           ) : (
             <>
+              <ProviderNotConfiguredNotice />
+              <ReindexRequiredBanner project={projectQuery.data} />
               {/* 1. Plain-language summary at the top */}
               {plainSummary ? (
                 <section aria-label="Plain language summary" className="space-y-4">

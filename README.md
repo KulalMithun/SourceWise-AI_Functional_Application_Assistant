@@ -4,7 +4,19 @@
 
 ## Live Demo
 
-- **Live URL**: [Open Live Demo]()
+- **Live URL**: [Open Live Demo](https://sourcewise-ai-functional-application.onrender.com/login)
+
+> [!NOTE]
+> This hosted instance is for **demo and testing purposes only** (seeded sample data; initial page load may take a moment if the Render free-tier service is waking up).
+
+### Demo Login Credentials
+
+| Role | Email | Password |
+| --- | --- | --- |
+| **Admin** | `admin@sourcewise.dev` | `AdminPassw0rd!` |
+| **Member A (Northstar ERP only)** | `usera@sourcewise.dev` | `MemberAPass0rd!` |
+| **Member B (Billing Portal only)** | `userb@sourcewise.dev` | `MemberBPass0rd!` |
+| **Read-Only Demo Viewer** | `demo.pm@sourcewise.dev` | `DemoReadOnly1!` |
 
 ---
 

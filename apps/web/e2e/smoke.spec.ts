@@ -49,6 +49,7 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     browserName,
   }, testInfo) => {
     await page.goto("/login");
+    await page.waitForLoadState("networkidle");
     await expect(page.getByRole("heading", { name: "Sign in to SourceWise" })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await expectZeroAxeViolations(page);
@@ -602,6 +603,13 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
       const mailpitUrl = process.env.MAILPIT_API_URL || "http://localhost:8025";
       const adminResetEmail = `e2e-recovery-${Date.now()}@sourcewise.dev`;
       await page.goto("/admin");
+      const llmPanel = page.locator("#llm-providers");
+      await expect(llmPanel).toBeVisible({ timeout: 10000 });
+      await expect(llmPanel.getByText("Code excerpts are sent to this provider.")).toBeVisible();
+      await expect(llmPanel.getByRole("button", { name: "Test connection" })).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await expectZeroAxeViolations(page);
+
       const usersPanel = page.locator("section", { hasText: "Users & Roles" });
       await expect(usersPanel.getByLabel("New user email")).toHaveValue("");
       await expect(usersPanel.getByLabel("New user password")).toHaveValue("");

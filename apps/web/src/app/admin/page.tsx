@@ -537,7 +537,7 @@ export default function AdminPage() {
                         render: (u) => {
                           const isDemo = u.email.toLowerCase() === "demo.pm@sourcewise.dev";
                           return (
-                            <div className="flex flex-wrap items-center gap-1.5 opacity-100 transition-opacity duration-[var(--motion-fast)] lg:opacity-75 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <Button
                                 size="sm"
                                 variant={u.is_active ? "danger" : "secondary"}

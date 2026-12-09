@@ -116,8 +116,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Start Postgres & Redis
-        run: docker compose up -d postgres redis
+      - name: Start Postgres, Redis & Mailpit
+        run: docker compose up -d --wait postgres redis mailpit
       - name: Wait for services and run migrations + seed
         working-directory: apps/api
         env:
@@ -126,6 +126,7 @@ jobs:
           LLM_PROVIDER: fake
           EMBEDDING_PROVIDER: fake
           ALLOW_LOCAL_FIXTURE_REPOS: "true"
+          ALLOW_DEMO_ACCOUNTS: "true"
         run: |
           pip install -e ".[dev]"
           alembic upgrade head
@@ -145,6 +146,10 @@ jobs:
           LLM_PROVIDER: fake
           EMBEDDING_PROVIDER: fake
           ALLOW_LOCAL_FIXTURE_REPOS: "true"
+          ALLOW_DEMO_ACCOUNTS: "true"
+          EMAIL_PROVIDER: smtp
+          SMTP_HOST: localhost
+          SMTP_PORT: "1025"
           RUN_LIVE_E2E: "1"
         run: |
           (cd apps/api && uvicorn app.main:app --host 127.0.0.1 --port 8000) &

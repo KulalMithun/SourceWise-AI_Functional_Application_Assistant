@@ -2,6 +2,10 @@
 
 **SourceWise connects to GitHub and GitLab application repositories and gives Project Managers, Product Managers, and Business Analysts evidence-backed answers, functional briefs, impact analysis, and DOCX/PDF documentation in business language.**
 
+## Live Demo
+
+- **Live URL**: [Open Live Demo]()
+
 ---
 
 ## Problem It Solves
@@ -122,6 +126,13 @@ Tested locally via Playwright `1.49.1` across desktop Chrome/Chromium `159.0`, F
 | Windows 10 / 11 | `x86_64` | WSL2 + Docker Desktop (recommended) or Docker Desktop | Supported (`scripts/dev.py`) | `fpdf2` + bundled fonts | CI (`windows-latest`) + verified locally on Windows 11 |
 
 ## Quick start per operating system
+
+Clone the repository from [github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant](https://github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant):
+
+```bash
+git clone https://github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant.git
+cd SourceWise-AI_Functional_Application_Assistant
+```
 
 Use the cross-platform runner (`python scripts/dev.py <command>`) or equivalent raw commands (`make` is an optional wrapper on POSIX/WSL2):
 

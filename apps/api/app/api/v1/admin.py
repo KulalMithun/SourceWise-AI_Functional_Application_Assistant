@@ -810,9 +810,7 @@ async def create_llm_provider(
             .values(is_default=False)
         )
 
-    emb_dims = resolve_embedding_dimensions(
-        payload.embedding_model, payload.embedding_dimensions
-    )
+    emb_dims = resolve_embedding_dimensions(payload.embedding_model, payload.embedding_dimensions)
     cfg = LLMProviderConfig(
         organization_id=admin.organization_id,
         project_id=payload.project_id,

@@ -1052,7 +1052,9 @@ async def run_ingestion_pipeline(
                     ),
                     {"pid": project.id},
                 )
-            stages["embed_and_index"].detail_message = (
+            stages[
+                "embed_and_index"
+            ].detail_message = (
                 f"Indexed {len(chunks)} AST chunks ({embedder.model_name}, {target_dims}d)."
             )
 

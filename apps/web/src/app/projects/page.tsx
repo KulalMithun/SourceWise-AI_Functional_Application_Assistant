@@ -405,9 +405,6 @@ export default function ProjectsPage() {
                       <Badge tone="warning">{p.commits_behind} commits behind</Badge>
                     ) : null}
                     {p.needs_reindex ? <Badge tone="warning">Re-index required</Badge> : null}
-                    {p.needs_reindex ? (
-                      <Badge tone="warning">Re-index required</Badge>
-                    ) : null}
                   </div>
                 </div>
 

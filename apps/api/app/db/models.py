@@ -513,9 +513,7 @@ class LLMProviderConfig(Base, UUIDTimestampMixin):
     """Per-organization or per-project encrypted LLM & embedding provider configuration."""
 
     __tablename__ = "llm_provider_configs"
-    __table_args__ = (
-        Index("ix_llm_provider_configs_org_proj", "organization_id", "project_id"),
-    )
+    __table_args__ = (Index("ix_llm_provider_configs_org_proj", "organization_id", "project_id"),)
 
     organization_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False

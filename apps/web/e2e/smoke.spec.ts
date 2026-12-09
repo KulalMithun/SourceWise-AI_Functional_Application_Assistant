@@ -77,10 +77,21 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     await expect(passwordInput).toHaveAttribute("type", "password");
     await expect(passwordInput).toHaveValue("");
     await expect(page.getByLabel("Work email")).toHaveValue("");
-    await page.getByRole("button", { name: "Show password" }).click();
+
+    const showPasswordBtn = page.getByRole("button", { name: "Show password" });
+    await expect(showPasswordBtn).toBeDisabled();
+
+    await passwordInput.fill("TypedPass1!");
+    await expect(showPasswordBtn).toBeEnabled();
+    await showPasswordBtn.click();
     await expect(passwordInput).toHaveAttribute("type", "text");
-    await page.getByRole("button", { name: "Hide password" }).click();
+
+    const hidePasswordBtn = page.getByRole("button", { name: "Hide password" });
+    await hidePasswordBtn.click();
     await expect(passwordInput).toHaveAttribute("type", "password");
+
+    await passwordInput.fill("");
+    await expect(showPasswordBtn).toBeDisabled();
     await passwordInput.focus();
     await page.setViewportSize({ width: 390, height: 420 });
     await passwordInput.evaluate((el) => el.scrollIntoView({ block: "nearest" }));

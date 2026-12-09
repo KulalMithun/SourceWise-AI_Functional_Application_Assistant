@@ -156,16 +156,23 @@ export default function LoginPage() {
                   autoComplete="new-password"
                   required
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPassword(next);
+                    if (!next) {
+                      setShowPassword(false);
+                    }
+                  }}
                   placeholder="Enter your password"
-                  className="min-h-[44px] w-full rounded-control border border-border bg-surface pl-3 pr-11 text-[16px] text-text placeholder:text-text-muted sm:text-[14px]"
+                  className="sw-no-native-reveal min-h-[44px] w-full rounded-control border border-border bg-surface pl-3 pr-11 text-[16px] text-text placeholder:text-text-muted sm:text-[14px]"
                 />
                 <button
                   type="button"
+                  disabled={password.length === 0}
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   aria-pressed={showPassword}
-                  className="absolute right-1 inline-flex h-10 w-10 items-center justify-center rounded-control text-text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text"
+                  className="absolute right-1 inline-flex h-10 w-10 items-center justify-center rounded-control text-text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {showPassword ? (
                     <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.75} />

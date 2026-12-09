@@ -77,6 +77,12 @@ body {
   pointer-events: none;
 }
 
+/* Hide browser-native password reveal button where a custom toggle is rendered */
+.sw-no-native-reveal::-ms-reveal,
+.sw-no-native-reveal::-ms-clear {
+  display: none;
+}
+
 h1,
 h2,
 h3,

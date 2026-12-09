@@ -20,17 +20,29 @@ SourceWise answers these directly from the real repository implementation at a p
 
 ## Product Tour
 
-| Functional Project Brief | Split-Pane Q&A & Shiki Evidence Viewer |
-| --- | --- |
-| ![Functional Project Brief](docs/media/02-functional-brief.png) | ![Split-Pane Functional Q&A](docs/media/03-qa-split-pane.png) |
+### Functional Project Brief
 
-| Enhancement Impact Analysis & Mermaid Flow | Knowledge Explorer & Rule Grounding |
-| --- | --- |
-| ![Enhancement Impact Analysis](docs/media/04-impact-analysis.png) | ![Knowledge Explorer](docs/media/05-knowledge-graph.png) |
+![Functional Project Brief](docs/media/02-functional-brief.png)
 
-| Sign-In & Read-Only Demo Banner | DOCX & PDF Documentation Export |
-| --- | --- |
-| ![Login Screen](docs/media/01-login.png) | ![Documents Export](docs/media/06-documents-export.png) |
+### Split-Pane Q&A & Shiki Evidence Viewer
+
+![Split-Pane Functional Q&A](docs/media/03-qa-split-pane.png)
+
+### Enhancement Impact Analysis & Mermaid Flow
+
+![Enhancement Impact Analysis](docs/media/04-impact-analysis.png)
+
+### Knowledge Explorer & Rule Grounding
+
+![Knowledge Explorer](docs/media/05-knowledge-graph.png)
+
+### Sign-In & Read-Only Demo Banner
+
+![Login Screen](docs/media/01-login.png)
+
+### DOCX & PDF Documentation Export
+
+![Documents Export](docs/media/06-documents-export.png)
 
 ## Feature Mapping
 

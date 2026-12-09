@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Lock } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
 import { ApiProblemError, apiRequest, type UserSummary } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/Button";
@@ -15,6 +15,7 @@ export default function LoginPage() {
   const formRef = useRef<HTMLFormElement | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resetSuccess, setResetSuccess] = useState(false);
@@ -27,6 +28,7 @@ export default function LoginPage() {
   useEffect(() => {
     setEmail("");
     setPassword("");
+    setShowPassword(false);
     formRef.current?.reset();
     if (new URLSearchParams(window.location.search).get("reset") === "success") {
       setResetSuccess(true);
@@ -146,17 +148,32 @@ export default function LoginPage() {
                   Forgot password?
                 </Link>
               </div>
-              <input
-                id="login-password"
-                name="sw_login_password"
-                type="password"
-                autoComplete="new-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] text-text placeholder:text-text-muted sm:text-[14px]"
-              />
+              <div className="relative flex items-center">
+                <input
+                  id="login-password"
+                  name="sw_login_password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="min-h-[44px] w-full rounded-control border border-border bg-surface pl-3 pr-11 text-[16px] text-text placeholder:text-text-muted sm:text-[14px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="absolute right-1 inline-flex h-10 w-10 items-center justify-center rounded-control text-text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                  ) : (
+                    <Eye className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                  )}
+                </button>
+              </div>
             </div>
 
             <Button

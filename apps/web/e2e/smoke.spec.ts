@@ -72,10 +72,15 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     const box = await signInBtn.boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(36);
 
-    const passwordInput = page.getByLabel("Password");
+    const passwordInput = page.getByLabel("Password", { exact: true });
     await expect(passwordInput).toHaveAttribute("placeholder", "Enter your password");
+    await expect(passwordInput).toHaveAttribute("type", "password");
     await expect(passwordInput).toHaveValue("");
     await expect(page.getByLabel("Work email")).toHaveValue("");
+    await page.getByRole("button", { name: "Show password" }).click();
+    await expect(passwordInput).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "Hide password" }).click();
+    await expect(passwordInput).toHaveAttribute("type", "password");
     await passwordInput.focus();
     await page.setViewportSize({ width: 390, height: 420 });
     await passwordInput.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
@@ -441,7 +446,7 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
 
     await page.goto("/login");
     await page.getByLabel("Work email").fill("admin@sourcewise.dev");
-    await page.getByLabel("Password").fill("AdminPassw0rd!");
+    await page.getByLabel("Password", { exact: true }).fill("AdminPassw0rd!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/projects/);
     await expectNoHorizontalScroll(page);
@@ -634,7 +639,7 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
           await expect(page).toHaveURL(/\/login\?reset=success/);
 
           await page.getByLabel("Work email").fill(adminResetEmail);
-          await page.getByLabel("Password").fill("RecoveredPass1!");
+          await page.getByLabel("Password", { exact: true }).fill("RecoveredPass1!");
           await page.getByRole("button", { name: "Sign in" }).click();
           await expect(page).toHaveURL(/\/projects/);
         }

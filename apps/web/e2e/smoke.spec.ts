@@ -73,6 +73,9 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     expect(box?.height).toBeGreaterThanOrEqual(36);
 
     const passwordInput = page.getByLabel("Password");
+    await expect(passwordInput).toHaveAttribute("placeholder", "Enter your password");
+    await expect(passwordInput).toHaveValue("");
+    await expect(page.getByLabel("Work email")).toHaveValue("");
     await passwordInput.focus();
     await page.setViewportSize({ width: 390, height: 420 });
     await passwordInput.evaluate((el) => el.scrollIntoView({ block: "nearest" }));

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Lock } from "lucide-react";
@@ -12,6 +12,7 @@ import { Panel } from "@/components/ui/Card";
 export default function LoginPage() {
   const router = useRouter();
   const { setUser } = useAuth();
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -24,6 +25,9 @@ export default function LoginPage() {
   } | null>(null);
 
   useEffect(() => {
+    setEmail("");
+    setPassword("");
+    formRef.current?.reset();
     if (new URLSearchParams(window.location.search).get("reset") === "success") {
       setResetSuccess(true);
     }
@@ -86,7 +90,13 @@ export default function LoginPage() {
         </div>
 
         <Panel className="p-6 shadow-elev-2">
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <form
+            ref={formRef}
+            onSubmit={handleSubmit}
+            autoComplete="off"
+            className="space-y-4"
+            noValidate
+          >
             {resetSuccess ? (
               <div
                 role="status"
@@ -113,8 +123,9 @@ export default function LoginPage() {
               </label>
               <input
                 id="login-email"
+                name="sw_work_email"
                 type="email"
-                autoComplete="email"
+                autoComplete="off"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -137,12 +148,14 @@ export default function LoginPage() {
               </div>
               <input
                 id="login-password"
+                name="sw_login_password"
                 type="password"
-                autoComplete="current-password"
+                autoComplete="new-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] text-text sm:text-[14px]"
+                placeholder="Enter your password"
+                className="min-h-[44px] w-full rounded-control border border-border bg-surface px-3 text-[16px] text-text placeholder:text-text-muted sm:text-[14px]"
               />
             </div>
 

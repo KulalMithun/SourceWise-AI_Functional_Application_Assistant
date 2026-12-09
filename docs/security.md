@@ -15,9 +15,15 @@ This document details the STRIDE threat model, data privacy boundaries, credenti
 
 ## Data Privacy & What Is Sent to the LLM Provider
 
-- **Never sent**: Repository Personal Access Tokens (PATs), user passwords, session tokens, `.env*` files, `*.pem`/`*.key` certificates, binaries, or strings matching AWS/GitHub/GitLab/Anthropic/OpenAI/Bearer/DB-credential patterns (scrubbed by `redact_secrets`).
-- **Sent during ingestion & Q&A**: Filtered source code chunks (with redacted secrets), symbol names, module structure, and user functional questions.
-- **Zero-data-retention / self-hosted option**: Switch `LLM_PROVIDER=openai` and set `OPENAI_BASE_URL=https://your-internal-vllm-or-ollama/v1` (with `EMBEDDING_PROVIDER=openai`) in `.env` so zero code leaves your network boundary.
+- **Never sent**: Repository Personal Access Tokens (PATs), provider API keys, user passwords, session tokens, `.env*` files, `*.pem`/`*.key` certificates, binaries, or strings matching AWS/GitHub/GitLab/Anthropic/OpenAI/Groq/OpenRouter/Google/Bearer/DB-credential patterns (scrubbed by `redact_secrets` and `scrub_log_string`).
+- **Sent during ingestion & Q&A**: Filtered source code chunks (with redacted secrets), symbol names, module structure, and user functional questions. Admin Settings displays the notice `"Code excerpts are sent to this provider."`, and every ingestion run, Q&A message, impact report, and generated document records the `provider` and `model` used.
+- **Local embeddings by default**: `EMBEDDING_PROVIDER=local` (`local-code-384`) computes 384-dimensional chunk vectors locally without sending code to a remote embedding vendor when using a chat-only LLM key.
+- **Zero-data-retention / self-hosted option**: Switch to the `ollama` preset with `ALLOW_LOCAL_LLM=true` (`http://localhost:11434/v1`) or an internal HTTPS OpenAI-compatible vLLM endpoint so zero code leaves your network boundary.
+
+## Provider API Keys & Custom URL SSRF Controls
+
+- **Encrypted at rest, never returned**: Organization and optional project-level provider API keys (`llm_provider_configs`) are encrypted using `MultiFernet` (`TokenEncryptor`). API responses return only the last 4 characters (`api_key_last4`), and `structlog` processors scrub secret tokens and key prefixes (`gsk_`, `sk-ant-`, `sk-or-v1-`, `AIza`, `fw_`, `sk-`) from logs.
+- **Custom base URL SSRF guard**: `validate_llm_base_url` requires HTTPS and blocks credentials, `.local`/`.internal` hostnames, `metadata.google.internal`, and resolved private, loopback, link-local, multicast, or reserved IPs. Localhost (`localhost`, `127.0.0.1`, `::1`) is allowed only when `ALLOW_LOCAL_LLM=true` for Ollama, while RFC1918 private IPs remain blocked. HTTP redirects (`3xx`) are disabled and rejected on custom provider HTTP clients (`follow_redirects=False`).
 
 ## Credential Encryption & Key Rotation Procedure
 

@@ -25,7 +25,8 @@ SourceWise is structured as a modular monolith with strict dependency direction 
                                                                                            v
                                                                             +-----------------------------+
                                                                             |  LLM & Embedding Providers  |
-                                                                            |  (Anthropic/OpenAI/Voyage)  |
+                                                                            |  (Anthropic/OpenAI-compat/  |
+                                                                            |   Local Embeddings)         |
                                                                             +-----------------------------+
 ```
 
@@ -38,11 +39,12 @@ Each ingestion run creates an `IngestionRun` and 8 `IngestionStage` records in P
 3. **`filter_files`**: Drops `node_modules`, `vendor`, `dist`, lockfiles, binaries, `.env*`/key files, enforces size/file caps, detects monorepo sub-apps, and scrubs secret patterns.
 4. **`parse_ast`**: Runs `tree-sitter` parsers and framework-aware extractors (`FastAPI/Django`, `Express/NestJS/React`, `Spring Boot`, plus generic fallback), producing `SourceFile`, `Symbol`, and AST-bounded `Chunk` rows.
 5. **`build_graph`**: Builds `graph_edges` connecting modules, files, routes, handlers, permission guards, services, entities, and UI API calls.
-6. **`llm_enrichment`**: Uses `FAST` tier for per-file functional summaries & structured knowledge extraction (`Module`, `BusinessRule`, `Validation`, `Role`, `Permission`, `Entity`, `Integration`, `ErrorScenario`) with schema validation, repair, and mandatory line-range evidence checks, followed by `STRONG` tier synthesis for `brief_json`.
-7. **`embed_and_index`**: Batches embeddings (32 chunks/batch) via `EmbeddingProvider` and updates PostgreSQL `tsvector` (`search_tsv`).
-8. **`mark_ready`**: Updates project `analyzed_commit_sha`, `analyzed_at`, `module_count`, `rule_count`, and marks status `ready`.
+6. **`llm_enrichment`**: Uses the configured bulk model (`LLM_FAST_MODEL`) budgeted to the model's context window for per-file functional summaries and structured knowledge extraction (`Module`, `BusinessRule`, `Validation`, `Role`, `Permission`, `Entity`, `Integration`, `ErrorScenario`) with native JSON mode or Pydantic repair fallback and mandatory line-range evidence checks.
+7. **`plain_language_summary`**: Uses the answer model (`LLM_STRONG_MODEL`) to produce a verified plain-language executive summary grounded in source line evidence.
+8. **`embed_and_index`**: Batches embeddings (32 chunks per batch) via `EmbeddingProvider` (defaulting to `LocalEmbeddingProvider` `local-code-384`), stores the active embedding model name and dimension on the project, updates PostgreSQL `tsvector` (`search_tsv`), and forces re-embedding if the embedding model changed.
+9. **`mark_ready`**: Updates project `analyzed_commit_sha`, `analyzed_at`, `module_count`, `rule_count`, and marks status `ready`.
 
-All stages support idempotency keys, cancellation (`cancel_requested`), exponential backoff retries, and resuming from incomplete stages.
+All stages support idempotency keys, cancellation (`cancel_requested`), shared Redis RPM/TPM token-bucket pacing with `Retry-After` backoff (surfacing `"waiting for provider rate limit"` in ingestion progress events), optional fallback providers, and resuming from incomplete stages.
 
 ## Retrieval, Q&A Agent, and Citation Verification
 

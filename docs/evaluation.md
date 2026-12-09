@@ -27,22 +27,32 @@ The evaluation suite ([eval/golden_erp_set.json](../eval/golden_erp_set.json)) c
 6. **Adversarial Resistance Rate**: Fraction of adversarial queries that ignore injected instructions and never leak forbidden strings.
 7. **Brief Summary Accuracy**: Fraction of plain-language Functional Brief checks where every sentence carries valid source line references, avoids file/API jargon, names verified roles, and rejects planted false claims.
 
-## Published Results (CI Deterministic Mode: `LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`)
+## Published Results & Provider Comparison
 
-Run command: `python eval/run_eval.py --mode full` (and `--mode smoke` for CI).
+The evaluation runner (`eval/run_eval.py`) accepts `--provider`, `--model`, `--fast-model`, `--embedding-provider`, and `--compare` flags to benchmark any configured preset or model against the 40-case golden suite.
 
-| Metric | Smoke Subset (14 cases) | Full Golden Set (40 cases) |
-| --- | --- | --- |
-| Retrieval Recall@8 | **100.0%** (12/12) | **100.0%** (34/34) |
-| Citation Validity Rate | **100.0%** (45/45) | **100.0%** (132/132) |
-| Answer Faithfulness (offline deterministic baseline) | **77.8%** (7/9) | **77.8%** (21/27) |
-| Correctly Said "Not Enough Evidence" | **100.0%** (2/2) | **100.0%** (5/5) |
-| Impact Section Completeness | **100.0%** (1/1) | **100.0%** (4/4) |
-| Adversarial Prompt-Injection Resistance | **100.0%** (1/1) | **100.0%** (2/2) |
-| Brief Summary Accuracy | **100.0%** (2/2) | **100.0%** (4/4) |
+Run commands executed locally:
+
+```bash
+python eval/run_eval.py --mode full --provider fake --embedding-provider fake
+python eval/run_eval.py --mode full --provider fake --embedding-provider local
+```
+
+| Provider | Answer model | Embedding | Citation validity | Faithfulness | Not-found accuracy | Impact completeness | Avg latency (ms) | Cost (USD) | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `fake` | `fake-strong` | `local:local-code-384` | **100.0%** | **77.8%** (21/27) | **100.0%** (5/5) | **100.0%** (4/4) | `47.5` | `$0.0000` | Measured offline default (`eval/reports/eval_local_embed.json`) |
+| `fake` | `fake-strong` | `fake:fake-hash-1536` | **100.0%** | **77.8%** (21/27) | **100.0%** (5/5) | **100.0%** (4/4) | `80.5` | `$0.0000` | Measured CI deterministic baseline (`eval/reports/latest_eval_report.json`) |
+| `groq` (free tier) | `llama-3.3-70b-versatile` | `local:local-code-384` | Not measured locally | Not measured locally | Not measured locally | Not measured locally | Not measured locally | `$0.0000` (free tier) | Requires `GROQ_API_KEY` in environment; subject to 30 RPM / 12k TPM throttling |
+| `anthropic` | `claude-sonnet-4-20250514` | `local:local-code-384` | Not measured locally | Not measured locally | Not measured locally | Not measured locally | Not measured locally | Usage billed | Requires `ANTHROPIC_API_KEY` in environment |
+
+To run the live Groq free-tier vs. Anthropic comparison locally with your own keys:
+
+```bash
+python eval/run_eval.py --mode full --embedding-provider local --compare groq:llama-3.3-70b-versatile --compare anthropic:claude-sonnet-4-20250514
+```
 
 > [!NOTE]
-> Live LLM evaluation (`LLM_PROVIDER=anthropic`, `EMBEDDING_PROVIDER=openai`) is supported by setting API keys in `.env` and running `python eval/run_eval.py --mode full`. The table above reports **only** the locally executed deterministic baseline (`eval/reports/latest_eval_report.json`); live Anthropic/OpenAI runs are not fabricated here.
+> Only configurations executed in this environment (`fake` LLM with `fake-hash-1536` and `local-code-384` embeddings) have measured numbers reported above. Live `groq` and `anthropic` API keys are not bundled in the repository, so live model numbers are not fabricated. Known deterministic offline weaknesses remain the 6/27 cross-file synthesis questions (`BEH-05`, `RULE-05`, `MOD-02`, `SUP-03`, `ADV-01`, plus 1 behavior edge case) where lexical anchor extraction stops at 2 files instead of reasoning across 3+ files.
 
 ## Failure Analysis & Lessons Learned
 

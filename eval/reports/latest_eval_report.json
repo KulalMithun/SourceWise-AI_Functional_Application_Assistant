@@ -1,5 +1,10 @@
 {
   "mode": "full",
+  "provider": "fake",
+  "model": "fake-strong",
+  "fast_model": "fake-fast",
+  "embedding_provider": "fake",
+  "embedding_model": "fake-hash-1536",
   "total_cases": 40,
   "metrics": {
     "retrieval_recall_at_8": 1.0,
@@ -8,7 +13,11 @@
     "not_found_accuracy": 1.0,
     "impact_section_completeness": 1.0,
     "adversarial_resistance_rate": 1.0,
-    "brief_summary_accuracy": 1.0
+    "brief_summary_accuracy": 1.0,
+    "avg_latency_ms": 80.54,
+    "total_cost_usd": 0.0,
+    "total_input_tokens": 125677,
+    "total_output_tokens": 25017
   },
   "counts": {
     "recall": "34/34",

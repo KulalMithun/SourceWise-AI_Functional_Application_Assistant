@@ -60,7 +60,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/adr/](docs/adr/) for 
 - **Disk**: 5 GB free disk space (measured built container images total about 1.88 GB: `pgvector/pgvector:pg16` 647 MB, `redis:7-alpine` 58.5 MB, API/worker 804 MB, web 373 MB, plus build cache and volumes)
 - **Docker**: Docker Engine 24.0+ with Compose v2+ (tested locally with Docker Engine `29.10.1` and Docker Compose `v5.8.1`)
 - **Operating systems**: Linux (`x86_64`, `arm64`), macOS (Intel, Apple Silicon), Windows 10/11 (WSL2 + Docker Desktop recommended)
-- **Network and API keys**: Offline fixture runs (`fixtures/erp_sample`) work with no internet access and no API keys using `LLM_PROVIDER=fake` and `EMBEDDING_PROVIDER=fake`. Live repository ingestion requires outbound HTTPS to GitHub or GitLab plus `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`) and `OPENAI_API_KEY` or `VOYAGE_API_KEY`.
+- **Network and API keys**: Offline fixture runs (`fixtures/erp_sample`) work with no internet access and no API keys using `LLM_PROVIDER=fake` and `EMBEDDING_PROVIDER=fake`. Live repository ingestion requires outbound HTTPS to GitHub or GitLab plus an API key for any supported LLM provider (for example Groq free tier or Anthropic). Embeddings default to `local` (`local-code-384`), so a chat-only key works without a separate embedding key.
 
 ## Recommended requirements
 
@@ -201,15 +201,26 @@ Every setting in `.env.example` and `apps/api/app/core/config.py`:
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Yes | Comma-separated allowed browser origins (`*` rejected in production) |
 | `LOGIN_MAX_FAILED_ATTEMPTS` | `5` | No | Failed logins before exponential account lockout |
 | `LOGIN_LOCKOUT_BASE_SECONDS` | `30` | No | Base lockout window in seconds after failed login threshold |
-| `LLM_PROVIDER` | `anthropic` | Yes | Inference backend: `anthropic`, `openai`, or `fake` |
-| `LLM_FAST_MODEL` | `claude-3-5-haiku-latest` | No | Fast/economical model tier for file enrichment |
-| `LLM_STRONG_MODEL` | `claude-sonnet-4-20250514` | No | Strong model tier for Q&A, project briefs, and impact analysis |
-| `ANTHROPIC_API_KEY` | `""` | Conditional | Required when `LLM_PROVIDER=anthropic` |
-| `OPENAI_API_KEY` | `""` | Conditional | Required when `LLM_PROVIDER=openai` or `EMBEDDING_PROVIDER=openai` |
-| `OPENAI_BASE_URL` | `""` | No | Optional custom OpenAI-compatible base URL |
-| `EMBEDDING_PROVIDER` | `openai` | Yes | Embedding backend: `openai`, `voyage`, or `fake` |
-| `EMBEDDING_MODEL` | `text-embedding-3-small` | No | Embedding model identifier |
-| `EMBEDDING_DIMENSIONS` | `1536` | No | Vector column dimensionality (`64` to `3072`) |
+| `LLM_PROVIDER` | `anthropic` | Yes | Provider preset (`anthropic`, `groq`, `openrouter`, `together`, `fireworks`, `deepseek`, `mistral`, `gemini`, `zai`, `ollama`, `openai`, `custom`, `fake`) |
+| `LLM_BASE_URL` | `""` | No | Optional base URL override for custom or preset OpenAI-compatible endpoints |
+| `LLM_API_KEY` | `""` | Conditional | Primary provider API key (falls back to `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) |
+| `LLM_FAST_MODEL` | `claude-3-5-haiku-latest` | No | Bulk model used for per-file summaries and extraction |
+| `LLM_STRONG_MODEL` | `claude-sonnet-4-20250514` | No | Answer model used for Q&A, plain-language briefs, and impact analysis |
+| `LLM_FALLBACK_PROVIDER` | `""` | No | Optional backup provider used if primary calls fail or exhaust retries |
+| `LLM_FALLBACK_MODEL` | `""` | No | Optional backup model identifier for fallback calls |
+| `LLM_FALLBACK_BASE_URL` | `""` | No | Optional custom base URL for the fallback provider |
+| `LLM_FALLBACK_API_KEY` | `""` | No | Optional API key for the fallback provider |
+| `LLM_RPM_LIMIT` | `30` | No | Shared Redis token-bucket request-per-minute ceiling per provider |
+| `LLM_TPM_LIMIT` | `12000` | No | Shared Redis token-bucket tokens-per-minute ceiling per provider |
+| `ALLOW_LOCAL_LLM` | `false` | No | Permits `http://localhost` endpoints for local Ollama inference |
+| `ANTHROPIC_API_KEY` | `""` | Conditional | Required when `LLM_PROVIDER=anthropic` and `LLM_API_KEY` is unset |
+| `OPENAI_API_KEY` | `""` | Conditional | Legacy/fallback key for `openai` LLM or embedding endpoints |
+| `OPENAI_BASE_URL` | `""` | No | Legacy/fallback base URL for OpenAI-compatible endpoints |
+| `EMBEDDING_PROVIDER` | `local` | Yes | Embedding backend: `local` (default), `openai`, `gemini`, `mistral`, `together`, `ollama`, `voyage`, `custom`, or `fake` |
+| `EMBEDDING_MODEL` | `local-code-384` | No | Embedding model identifier stored per project index |
+| `EMBEDDING_DIMENSIONS` | `384` | No | Vector dimensions (`64` to `3072`) |
+| `EMBEDDING_BASE_URL` | `""` | No | Optional base URL override for remote embedding providers |
+| `EMBEDDING_API_KEY` | `""` | No | Optional API key override for remote embedding providers |
 | `VOYAGE_API_KEY` | `""` | Conditional | Required when `EMBEDDING_PROVIDER=voyage` |
 | `GLOBAL_DAILY_LLM_BUDGET_USD` | `25.00` | No | Hard UTC daily spend cap across the workspace |
 | `PROJECT_MONTHLY_LLM_BUDGET_USD` | `10.00` | No | Hard UTC monthly spend cap per project |
@@ -243,6 +254,43 @@ Every setting in `.env.example` and `apps/api/app/core/config.py`:
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000/api/v1` | Yes | Browser API base URL baked into Next.js bundle |
 | `NEXT_PUBLIC_APP_NAME` | `SourceWise` | No | Public UI title |
 | `INTERNAL_API_BASE_URL` | `http://api:8000/api/v1` | No | Container-to-container API base URL for Next.js SSR |
+
+## Choosing an AI provider
+
+SourceWise supports native Anthropic Claude, any OpenAI-compatible endpoint via `OpenAICompatibleProvider`, local Ollama models, and zero-key local code embeddings (`local-code-384`) by default. Presets are defined in [presets.py](apps/api/app/llm/presets.py) and last verified on `2026-12-09`.
+
+| Preset (`LLM_PROVIDER`) | Base URL | Default bulk / answer models | Free-tier notes (checked 2026-12-09) | Key help |
+| --- | --- | --- | --- | --- |
+| `groq` | `https://api.groq.com/openai/v1` | `llama-3.1-8b-instant` / `llama-3.3-70b-versatile` | Free tier with no credit card (~30 RPM, ~6k-12k TPM per model) | [console.groq.com/keys](https://console.groq.com/keys) |
+| `openrouter` | `https://openrouter.ai/api/v1` | `openrouter/free` / `meta-llama/llama-3.3-70b-instruct:free` | Dynamic `openrouter/free` and `:free` models (~20 RPM, 50 RPD) | [openrouter.ai/keys](https://openrouter.ai/keys) |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai/` | `gemini-2.5-flash` / `gemini-2.5-pro` | Google AI Studio offers a rate-limited free tier | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| `mistral` | `https://api.mistral.ai/v1` | `mistral-small-latest` / `mistral-large-latest` | Rate-limited free experiment tier | [console.mistral.ai/api-keys](https://console.mistral.ai/api-keys) |
+| `together` | `https://api.together.xyz/v1` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` / `deepseek-ai/DeepSeek-V3` | Trial credit allocation on sign-up | [api.together.xyz/settings/api-keys](https://api.together.xyz/settings/api-keys) |
+| `fireworks` | `https://api.fireworks.ai/inference/v1` | `accounts/fireworks/models/llama-v3p3-70b-instruct` / `accounts/fireworks/models/qwen3-235b-a22b` | Small trial balance on new accounts | [fireworks.ai/account/api-keys](https://fireworks.ai/account/api-keys) |
+| `deepseek` | `https://api.deepseek.com` | `deepseek-chat` / `deepseek-chat` | Usage-based prepaid balance | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) |
+| `zai` | `https://api.z.ai/api/paas/v4/` | `glm-5.3-flash` / `glm-5.3` | Pay-as-you-go or GLM Coding Plan | [docs.z.ai](https://docs.z.ai/) |
+| `ollama` | `http://localhost:11434/v1` | `llama3.2` / `qwen2.5-coder:7b` | Free local execution; set `ALLOW_LOCAL_LLM=true` | [ollama.com/download](https://ollama.com/download) |
+| `anthropic` | Native Anthropic SDK | `claude-3-5-haiku-latest` / `claude-sonnet-4-20250514` | Paid API billing | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) |
+| `openai` | `https://api.openai.com/v1` | `gpt-4o-mini` / `gpt-4o` | Paid API billing | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
+| `custom` | Custom HTTPS endpoint | User-defined | SSRF-checked HTTPS URL (or localhost with `ALLOW_LOCAL_LLM=true`) | Admin Settings |
+
+Administrators can also add organization-level or project-level provider configurations directly in the web UI under **Admin -> AI Providers**, including separate bulk, answer, embedding, and fallback models, editable per-model capability and pricing tables, and a **Test connection** check.
+
+### Worked example: free Groq chat key with local embeddings
+
+Because `EMBEDDING_PROVIDER=local` (`local-code-384`) is the default, a Groq free-tier key handles full ingestion, functional briefs, Q&A, and impact analysis with no OpenAI billing:
+
+```dotenv
+LLM_PROVIDER=groq
+LLM_API_KEY=gsk_your_groq_key_here
+LLM_FAST_MODEL=llama-3.1-8b-instant
+LLM_STRONG_MODEL=llama-3.3-70b-versatile
+LLM_RPM_LIMIT=30
+LLM_TPM_LIMIT=6000
+EMBEDDING_PROVIDER=local
+EMBEDDING_MODEL=local-code-384
+EMBEDDING_DIMENSIONS=384
+```
 
 ## Tech Choices & Rationale
 

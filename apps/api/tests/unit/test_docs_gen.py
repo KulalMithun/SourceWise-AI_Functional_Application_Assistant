@@ -1,11 +1,23 @@
 """Unit tests for DOCX and PDF exporters and structured document edge cases."""
 
+import contextlib
+import re
+import zlib
 from pathlib import Path
 
 from app.docs_gen.docx_renderer import render_docx
 from app.docs_gen.model import DocEvidenceItem, DocSection, DocTable, StructuredDocument
 from app.docs_gen.pdf_renderer import WeasyPrintPdfRenderer
 from docx import Document as DocxDocument
+
+
+def _extract_pdf_searchable_bytes(raw: bytes) -> bytes:
+    """Return raw PDF bytes concatenated with any zlib-compressed PDF streams."""
+    chunks = [raw]
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw, re.DOTALL):
+        with contextlib.suppress(zlib.error):
+            chunks.append(zlib.decompress(match.group(1)))
+    return b"\n".join(chunks)
 
 
 def test_render_docx_and_pdf_handle_empty_subtitle_and_tables(tmp_path: Path) -> None:
@@ -77,4 +89,5 @@ def test_render_pdf_uses_bundled_dejavu_fonts_for_unicode(tmp_path: Path) -> Non
     WeasyPrintPdfRenderer().render(doc_model, pdf_path)
     raw = pdf_path.read_bytes()
     assert raw.startswith(b"%PDF")
-    assert b"SourceWiseSans" in raw or b"DejaVuSans" in raw
+    searchable = _extract_pdf_searchable_bytes(raw)
+    assert b"SourceWiseSans" in searchable or b"DejaVuSans" in searchable

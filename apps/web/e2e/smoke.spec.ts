@@ -427,6 +427,7 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
       await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     });
 
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/projects/proj-demo-brief");
     await expect(page.getByRole("region", { name: "Plain language summary" })).toBeVisible();
     await expect(page.getByText("commit a4f8c19")).toBeVisible();
@@ -455,6 +456,10 @@ test.describe("SourceWise Responsive, Touch & Accessibility Suite", () => {
     page,
   }, testInfo) => {
     test.skip(!process.env.RUN_LIVE_E2E, "Set RUN_LIVE_E2E=1 when API+Postgres+Redis are running");
+    test.skip(
+      testInfo.project.name !== "desktop-chrome",
+      "Live PM/Admin workflow shares mutable backend state"
+    );
 
     await page.goto("/login");
     await page.getByLabel("Work email").fill("admin@sourcewise.dev");

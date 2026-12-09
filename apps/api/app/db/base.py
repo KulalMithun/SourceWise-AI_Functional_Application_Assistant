@@ -18,7 +18,7 @@ NAMING_CONVENTION = {
 }
 
 JSON_VARIANT: Any = JSON().with_variant(JSONB(), "postgresql")
-VECTOR_VARIANT: Any = JSON().with_variant(Vector(1536), "postgresql")
+VECTOR_VARIANT: Any = JSON().with_variant(Vector(), "postgresql")
 TSVECTOR_VARIANT: Any = Text().with_variant(TSVECTOR(), "postgresql")
 
 

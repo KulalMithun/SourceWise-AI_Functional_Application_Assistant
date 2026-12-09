@@ -17,6 +17,7 @@ from app.docs_gen.model import (
     StructuredDocument,
 )
 from app.docs_gen.pdf_renderer import WeasyPrintPdfRenderer
+from app.llm.factory import get_effective_llm_config_info
 
 TEMPLATE_LABELS: dict[DocumentTemplate, str] = {
     "functional_help_guide": "Functional Help Guide",
@@ -222,6 +223,12 @@ async def process_document_generation_job(
     await db.commit()
 
     try:
+        cfg_info = await get_effective_llm_config_info(
+            db,
+            settings=settings,
+            organization_id=project.organization_id,
+            project_id=project.id,
+        )
         tpl: DocumentTemplate = doc_row.template  # type: ignore[assignment]
         structured = await build_structured_document(
             db, project=project, template=tpl, prompt=doc_row.prompt
@@ -234,6 +241,8 @@ async def process_document_generation_job(
         WeasyPrintPdfRenderer().render(structured, pdf_path)
 
         doc_row.structured_doc_json = structured.model_dump()
+        doc_row.llm_provider = cfg_info.provider
+        doc_row.llm_model = cfg_info.answer_model
         doc_row.docx_path = str(docx_path)
         doc_row.pdf_path = str(pdf_path)
         doc_row.status = "completed"

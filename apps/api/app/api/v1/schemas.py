@@ -178,6 +178,14 @@ class ProjectResponse(BaseModel):
     module_count: int
     rule_count: int
     commits_behind: int | None = None
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
+    embedding_dimensions: int | None = None
+    needs_reindex: bool = False
+    reindex_reason: str | None = None
+    llm_configured: bool = True
+    active_llm_provider: str | None = None
+    active_llm_model: str | None = None
     brief_json: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime
@@ -220,6 +228,10 @@ class IngestionRunResponse(BaseModel):
     status: str
     error_message: str | None = None
     stats_json: dict[str, Any] | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime
@@ -247,3 +259,141 @@ class LLMUsageSummaryResponse(BaseModel):
     total_cost_usd: float
     cache_hits: int
     by_project: list[dict[str, Any]]
+    by_provider: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ModelCapabilitySchema(BaseModel):
+    model_id: str
+    context_window: int = Field(ge=2048, le=4000000)
+    supports_tools: bool = True
+    supports_json_mode: bool = True
+    supports_streaming: bool = True
+    input_price_per_million: float = Field(ge=0.0, le=1000.0)
+    output_price_per_million: float = Field(ge=0.0, le=1000.0)
+    rpm_limit: int = Field(default=60, ge=1, le=10000)
+    tpm_limit: int = Field(default=60000, ge=100, le=10000000)
+
+
+class ProviderPresetResponse(BaseModel):
+    id: str
+    name: str
+    adapter_kind: str
+    base_url: str
+    key_help_url: str
+    default_bulk_model: str
+    default_answer_model: str
+    default_embedding_model: str | None = None
+    requires_api_key: bool
+    is_local: bool
+    free_tier_note: str
+
+
+class ProviderPresetsListResponse(BaseModel):
+    last_verified: str
+    allow_local_llm: bool
+    presets: list[ProviderPresetResponse]
+    default_capabilities: list[ModelCapabilitySchema]
+
+
+class LLMProviderConfigCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    preset: str = Field(min_length=2, max_length=48)
+    project_id: UUID | None = None
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: str | None = Field(default=None, max_length=512)
+    bulk_model: str = Field(min_length=1, max_length=160)
+    answer_model: str = Field(min_length=1, max_length=160)
+    embedding_provider: str = Field(default="local", min_length=2, max_length=48)
+    embedding_model: str = Field(default="local-code-384", min_length=1, max_length=160)
+    embedding_dimensions: int = Field(default=384, ge=64, le=3072)
+    embedding_base_url: str | None = Field(default=None, max_length=512)
+    embedding_api_key: str | None = Field(default=None, max_length=512)
+    fallback_preset: str | None = Field(default=None, max_length=48)
+    fallback_base_url: str | None = Field(default=None, max_length=512)
+    fallback_api_key: str | None = Field(default=None, max_length=512)
+    fallback_model: str | None = Field(default=None, max_length=160)
+    capabilities: dict[str, dict[str, Any]] | None = None
+    is_active: bool = True
+    is_default: bool = True
+
+
+class LLMProviderConfigUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    preset: str | None = Field(default=None, min_length=2, max_length=48)
+    project_id: UUID | None = None
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: str | None = Field(default=None, max_length=512)
+    bulk_model: str | None = Field(default=None, min_length=1, max_length=160)
+    answer_model: str | None = Field(default=None, min_length=1, max_length=160)
+    embedding_provider: str | None = Field(default=None, min_length=2, max_length=48)
+    embedding_model: str | None = Field(default=None, min_length=1, max_length=160)
+    embedding_dimensions: int | None = Field(default=None, ge=64, le=3072)
+    embedding_base_url: str | None = Field(default=None, max_length=512)
+    embedding_api_key: str | None = Field(default=None, max_length=512)
+    fallback_preset: str | None = Field(default=None, max_length=48)
+    fallback_base_url: str | None = Field(default=None, max_length=512)
+    fallback_api_key: str | None = Field(default=None, max_length=512)
+    fallback_model: str | None = Field(default=None, max_length=160)
+    capabilities: dict[str, dict[str, Any]] | None = None
+    is_active: bool | None = None
+    is_default: bool | None = None
+
+
+class LLMProviderConfigResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    organization_id: UUID
+    project_id: UUID | None = None
+    name: str
+    preset: str
+    base_url: str | None = None
+    api_key_last4: str | None = None
+    bulk_model: str
+    answer_model: str
+    embedding_provider: str
+    embedding_model: str
+    embedding_dimensions: int
+    embedding_base_url: str | None = None
+    embedding_api_key_last4: str | None = None
+    fallback_preset: str | None = None
+    fallback_base_url: str | None = None
+    fallback_api_key_last4: str | None = None
+    fallback_model: str | None = None
+    capabilities_json: dict[str, Any] | None = None
+    is_active: bool
+    is_default: bool
+    last_tested_at: datetime | None = None
+    last_test_status: str | None = None
+    last_test_latency_ms: int | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class LLMProviderTestRequest(BaseModel):
+    preset: str = Field(min_length=2, max_length=48)
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: str | None = Field(default=None, max_length=512)
+    model: str = Field(min_length=1, max_length=160)
+
+
+class LLMProviderTestResponse(BaseModel):
+    ok: bool
+    provider: str
+    model: str
+    latency_ms: int
+    supports_tools: bool
+    supports_json_mode: bool
+    message: str
+
+
+class LLMWorkspaceStatusResponse(BaseModel):
+    configured: bool
+    source: str
+    config_name: str
+    provider: str
+    bulk_model: str
+    answer_model: str
+    embedding_provider: str
+    embedding_model: str
+    embedding_dimensions: int

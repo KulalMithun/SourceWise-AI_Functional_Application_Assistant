@@ -21,6 +21,7 @@ from app.api.deps import (
 )
 from app.api.v1.schemas import (
     IngestionRunResponse,
+    LLMWorkspaceStatusResponse,
     PaginatedResponse,
     ProjectCreateRequest,
     ProjectResponse,
@@ -32,6 +33,7 @@ from app.core.rate_limit import RateLimiter
 from app.core.security import TokenEncryptor
 from app.core.ssrf import validate_repo_url
 from app.db.models import IngestionRun, Project, ProjectMember, RepoCredential, User
+from app.llm.factory import get_effective_llm_config_info
 from app.services.audit_service import record_audit_event
 from app.services.git_provider import GitProvider
 
@@ -43,6 +45,65 @@ _SLUG_RE = re.compile(r"[^a-z0-9]+")
 def _slugify(name: str) -> str:
     slug = _SLUG_RE.sub("-", name.strip().lower()).strip("-")
     return slug[:90] or "project"
+
+
+async def _enrich_project_response(
+    db: AsyncSession,
+    *,
+    settings: Settings,
+    project: Project,
+    commits_behind: int | None = None,
+) -> ProjectResponse:
+    """Attach active LLM status and embedding re-index detection to ProjectResponse."""
+    info = await get_effective_llm_config_info(
+        db,
+        settings=settings,
+        organization_id=project.organization_id,
+        project_id=project.id,
+    )
+    resp = ProjectResponse.model_validate(project)
+    resp.commits_behind = commits_behind
+    resp.llm_configured = info.configured
+    resp.active_llm_provider = info.provider
+    resp.active_llm_model = info.answer_model
+
+    if project.status == "ready" and project.embedding_model:
+        dim_mismatch = (
+            project.embedding_dimensions is not None
+            and project.embedding_dimensions != info.embedding_dimensions
+        )
+        model_mismatch = project.embedding_model != info.embedding_model
+        if model_mismatch or dim_mismatch:
+            resp.needs_reindex = True
+            resp.reindex_reason = (
+                f"Indexed with {project.embedding_model} ({project.embedding_dimensions or '?'}d), "
+                f"active embedding model is {info.embedding_model} ({info.embedding_dimensions}d). "
+                "Re-index required for vector search."
+            )
+    return resp
+
+
+@router.get("/llm-status", response_model=LLMWorkspaceStatusResponse)
+async def get_workspace_llm_status(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> LLMWorkspaceStatusResponse:
+    """Return non-sensitive effective LLM/embedding configuration status for the workspace."""
+    info = await get_effective_llm_config_info(
+        db, settings=settings, organization_id=current_user.organization_id
+    )
+    return LLMWorkspaceStatusResponse(
+        configured=info.configured,
+        source=info.source,
+        config_name=info.config_name,
+        provider=info.provider,
+        bulk_model=info.bulk_model,
+        answer_model=info.answer_model,
+        embedding_provider=info.embedding_provider,
+        embedding_model=info.embedding_model,
+        embedding_dimensions=info.embedding_dimensions,
+    )
 
 
 @router.post("/validate", response_model=RepoValidateResponse)
@@ -80,6 +141,7 @@ async def validate_repository_connection(
 async def list_projects(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedResponse[ProjectResponse]:
@@ -110,8 +172,9 @@ async def list_projects(
         .scalars()
         .all()
     )
+    items = [await _enrich_project_response(db, settings=settings, project=p) for p in rows]
     return PaginatedResponse(
-        items=[ProjectResponse.model_validate(p) for p in rows],
+        items=items,
         total=total,
         limit=limit,
         offset=offset,
@@ -250,9 +313,9 @@ async def get_project(
             gitlab_base_url=project.gitlab_base_url,
         )
 
-    resp = ProjectResponse.model_validate(project)
-    resp.commits_behind = commits_behind
-    return resp
+    return await _enrich_project_response(
+        db, settings=settings, project=project, commits_behind=commits_behind
+    )
 
 
 @router.post("/{project_id}/resync", response_model=IngestionRunResponse, status_code=202)

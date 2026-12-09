@@ -46,6 +46,8 @@ def _serialize_doc(doc: GeneratedDocument) -> dict[str, object]:
         "template": doc.template,
         "prompt": doc.prompt,
         "commit_sha": doc.commit_sha,
+        "llm_provider": doc.llm_provider,
+        "llm_model": doc.llm_model,
         "status": doc.status,
         "error_message": doc.error_message,
         "created_at": doc.created_at.isoformat(),

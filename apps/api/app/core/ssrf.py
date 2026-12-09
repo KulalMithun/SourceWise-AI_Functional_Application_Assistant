@@ -5,19 +5,22 @@ import socket
 from pathlib import Path
 from urllib.parse import urlparse
 
+import httpx
+
 from app.core.config import Settings
 from app.core.exceptions import AppError
 
 _BLOCKED_HOSTNAMES = {"localhost", "localhost.localdomain", "metadata.google.internal"}
+_LOCALHOST_NAMES = {"localhost", "localhost.localdomain", "127.0.0.1", "::1"}
 
 
 class SSRFError(AppError):
     """Raised when a URL fails SSRF validation."""
 
-    def __init__(self, detail: str) -> None:
+    def __init__(self, detail: str, *, title: str = "Unsafe External URL") -> None:
         super().__init__(
             status_code=400,
-            title="Unsafe Repository URL",
+            title=title,
             detail=detail,
             error_type="https://sourcewise.dev/problems/ssrf-blocked",
         )
@@ -25,6 +28,12 @@ class SSRFError(AppError):
 
 def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Return True if an IP belongs to private, loopback, link-local, or reserved ranges."""
+    if (
+        isinstance(ip, ipaddress.IPv6Address)
+        and ip.ipv4_mapped is not None
+        and _is_disallowed_ip(ip.ipv4_mapped)
+    ):
+        return True
     return (
         ip.is_private
         or ip.is_loopback
@@ -39,7 +48,117 @@ def validate_ip_address(ip_str: str) -> None:
     """Validate that a literal IP string is globally routable."""
     ip = ipaddress.ip_address(ip_str)
     if _is_disallowed_ip(ip):
-        raise SSRFError("Repository host resolves to a restricted or internal network address.")
+        raise SSRFError("Target host resolves to a restricted or internal network address.")
+
+
+def validate_llm_base_url(
+    url: str,
+    settings: Settings,
+    *,
+    resolve_dns: bool = True,
+) -> str:
+    """Validate custom LLM or embedding base URL against HTTPS and SSRF constraints."""
+    cleaned = url.strip()
+    if not cleaned:
+        raise SSRFError("Provider base URL is required.", title="Invalid Provider URL")
+
+    parsed = urlparse(cleaned)
+    if parsed.username or parsed.password:
+        raise SSRFError(
+            "Credentials must not be embedded in the provider base URL.",
+            title="Invalid Provider URL",
+        )
+    if not parsed.hostname:
+        raise SSRFError(
+            "Provider base URL must include a valid hostname.",
+            title="Invalid Provider URL",
+        )
+
+    host = parsed.hostname.lower().rstrip(".")
+    scheme = parsed.scheme.lower()
+    is_localhost_host = host in _LOCALHOST_NAMES
+
+    if is_localhost_host and settings.allow_local_llm:
+        if scheme not in {"http", "https"}:
+            raise SSRFError(
+                "Local LLM endpoints must use HTTP or HTTPS.",
+                title="Invalid Provider URL",
+            )
+        if resolve_dns:
+            try:
+                ip = ipaddress.ip_address(host)
+                if not ip.is_loopback:
+                    raise SSRFError(
+                        "Only loopback addresses are permitted when ALLOW_LOCAL_LLM=true.",
+                        title="Unsafe Provider URL",
+                    )
+            except ValueError:
+                port = parsed.port or (443 if scheme == "https" else 80)
+                try:
+                    addr_info = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+                except socket.gaierror as exc:
+                    raise SSRFError(f"Could not resolve hostname '{host}'.") from exc
+                for entry in addr_info:
+                    ip_str = str(entry[4][0]).split("%")[0]
+                    ip_obj = ipaddress.ip_address(ip_str)
+                    if not ip_obj.is_loopback:
+                        raise SSRFError(
+                            "Localhost alias resolved to a non-loopback address.",
+                            title="Unsafe Provider URL",
+                        ) from None
+        return cleaned
+
+    if scheme != "https":
+        raise SSRFError(
+            "Only HTTPS provider base URLs are permitted (set ALLOW_LOCAL_LLM=true for localhost).",
+            title="Unsafe Provider URL",
+        )
+
+    if resolve_dns:
+        port = parsed.port or 443
+        resolve_and_validate_host(host, port=port)
+    else:
+        if host in _BLOCKED_HOSTNAMES or host.endswith(".local") or host.endswith(".internal"):
+            raise SSRFError(
+                "Local or internal hostnames are not permitted.",
+                title="Unsafe Provider URL",
+            )
+        try:
+            ip = ipaddress.ip_address(host)
+            if _is_disallowed_ip(ip):
+                raise SSRFError(
+                    "Private, loopback, or link-local IP addresses are not permitted.",
+                    title="Unsafe Provider URL",
+                )
+        except ValueError:
+            pass
+
+    return cleaned
+
+
+async def _reject_redirect_response(response: httpx.Response) -> None:
+    """Block HTTP redirects on provider calls so endpoints cannot bounce to internal hosts."""
+    if 300 <= response.status_code < 400:
+        raise SSRFError(
+            "HTTP redirects from custom LLM endpoints are blocked to prevent SSRF.",
+            title="Blocked Redirect",
+        )
+
+
+def build_ssrf_safe_async_http_client(
+    *,
+    timeout_seconds: float = 60.0,
+    base_url: str | None = None,
+    settings: Settings | None = None,
+) -> httpx.AsyncClient:
+    """Create an AsyncClient with redirects disabled for external LLM/embedding HTTP calls."""
+    if base_url and settings is not None:
+        validate_llm_base_url(base_url, settings, resolve_dns=True)
+    return httpx.AsyncClient(
+        timeout=timeout_seconds,
+        follow_redirects=False,
+        event_hooks={"response": [_reject_redirect_response]},
+    )
 
 
 def resolve_and_validate_host(hostname: str, port: int = 443) -> list[str]:

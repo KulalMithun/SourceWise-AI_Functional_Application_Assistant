@@ -40,6 +40,7 @@ class FakeEmbeddingProvider:
 
     def __init__(self, dimensions: int = 1536) -> None:
         self._dims = dimensions
+        self.dimensions = dimensions
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         vectors: list[list[float]] = []

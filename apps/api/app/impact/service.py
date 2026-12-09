@@ -15,11 +15,13 @@ from app.impact.scorer import ComplexitySignals, compute_indicative_complexity
 from app.llm.base import (
     EmbeddingProvider,
     LLMProvider,
+    active_model_for_provider,
+    budget_prompt_segments,
     check_llm_budgets,
     complete_structured_with_repair,
     record_llm_usage,
 )
-from app.llm.factory import build_embedding_provider, build_llm_provider
+from app.llm.factory import resolve_providers_for_scope
 from app.prompts.v1 import IMPACT_ANALYSIS_SYSTEM, PROMPT_VERSION, wrap_untrusted_code
 from app.retrieval.search import ReadOnlyProjectToolbox
 
@@ -115,8 +117,15 @@ async def analyze_proposed_enhancement(
         db, settings=settings, organization_id=project.organization_id, project_id=project.id
     )
 
-    llm = llm_provider or build_llm_provider(settings)
-    embedder = embedding_provider or build_embedding_provider(settings)
+    if llm_provider is not None and embedding_provider is not None:
+        llm = llm_provider
+        embedder = embedding_provider
+    else:
+        resolved_llm, resolved_embedder, _ = await resolve_providers_for_scope(
+            db, settings=settings, organization_id=project.organization_id, project_id=project.id
+        )
+        llm = llm_provider or resolved_llm
+        embedder = embedding_provider or resolved_embedder
     toolbox = ReadOnlyProjectToolbox(db, project.id, embedder)
 
     chunks = await toolbox.search_code(proposed_change, top_k=8)
@@ -168,13 +177,21 @@ async def analyze_proposed_enhancement(
     evidence_blocks = [
         wrap_untrusted_code(c.file_path, c.content, start_line=c.line_start) for c in chunks
     ]
-    user_prompt = (
+    header_prompt = (
         f"Project: {project.name} (commit: {project.analyzed_commit_sha})\n"
         f"Proposed Enhancement: {proposed_change}\n"
         f"Computed Deterministic Complexity: {complexity.label} ({complexity.score}/100)\n"
         f"Signals: files_touched={signals.files_touched}, layers={signals.layers_crossed}, "
         f"schema_changes={signals.schema_changes}, dependents={signals.dependent_count}, "
-        f"has_tests={signals.has_tests_for_area}\n\n" + "\n\n".join(evidence_blocks)
+        f"has_tests={signals.has_tests_for_area}"
+    )
+    user_prompt = budget_prompt_segments(
+        system_prompt=IMPACT_ANALYSIS_SYSTEM,
+        header_prompt=header_prompt,
+        segments=evidence_blocks,
+        model_id=active_model_for_provider(llm, "strong"),
+        max_output_tokens=2400,
+        capability_overrides=getattr(llm, "capability_overrides", None),
     )
 
     draft, res = await complete_structured_with_repair(
@@ -224,6 +241,8 @@ async def analyze_proposed_enhancement(
     return {
         "proposed_change": proposed_change,
         "analyzed_commit_sha": project.analyzed_commit_sha,
+        "llm_provider": res.provider,
+        "llm_model": res.model,
         "current_behavior": draft.current_behavior,
         "how_currently_implemented": draft.how_currently_implemented,
         "modules_involved": modules_involved,

@@ -101,6 +101,9 @@ class Project(Base, UUIDTimestampMixin):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     module_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     rule_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    embedding_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    embedding_dimensions: Mapped[int | None] = mapped_column(Integer, nullable=True)
     brief_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -154,6 +157,10 @@ class IngestionRun(Base, UUIDTimestampMixin):
     cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     stats_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    llm_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    llm_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    embedding_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -375,6 +382,8 @@ class Message(Base, UUIDTimestampMixin):
     confidence: Mapped[str | None] = mapped_column(String(16), nullable=True)
     is_not_enough_evidence: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    llm_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    llm_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     citations: Mapped[list["AnswerCitation"]] = relationship(
         back_populates="message", cascade="all, delete-orphan"
@@ -449,6 +458,8 @@ class GeneratedDocument(Base, UUIDTimestampMixin):
     docx_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     pdf_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     structured_doc_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    llm_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    llm_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -496,3 +507,51 @@ class LLMUsage(Base, UUIDTimestampMixin):
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     estimated_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     cache_hit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class LLMProviderConfig(Base, UUIDTimestampMixin):
+    """Per-organization or per-project encrypted LLM & embedding provider configuration."""
+
+    __tablename__ = "llm_provider_configs"
+    __table_args__ = (
+        Index("ix_llm_provider_configs_org_proj", "organization_id", "project_id"),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    preset: Mapped[str] = mapped_column(String(48), nullable=False)
+    base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    encrypted_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_key_last4: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    bulk_model: Mapped[str] = mapped_column(String(160), nullable=False)
+    answer_model: Mapped[str] = mapped_column(String(160), nullable=False)
+
+    embedding_provider: Mapped[str] = mapped_column(String(48), nullable=False, default="local")
+    embedding_model: Mapped[str] = mapped_column(
+        String(160), nullable=False, default="local-code-384"
+    )
+    embedding_dimensions: Mapped[int] = mapped_column(Integer, nullable=False, default=384)
+    embedding_base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    encrypted_embedding_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedding_api_key_last4: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    fallback_preset: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    fallback_base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    fallback_encrypted_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fallback_api_key_last4: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    fallback_model: Mapped[str | None] = mapped_column(String(160), nullable=True)
+
+    capabilities_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_test_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_test_latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

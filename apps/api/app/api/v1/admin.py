@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,30 +17,50 @@ from app.api.v1.schemas import (
     AdminUpdateUserRequest,
     AuditLogResponse,
     IngestionRunResponse,
+    LLMProviderConfigCreateRequest,
+    LLMProviderConfigResponse,
+    LLMProviderConfigUpdateRequest,
+    LLMProviderTestRequest,
+    LLMProviderTestResponse,
     LLMUsageSummaryResponse,
+    ModelCapabilitySchema,
     PaginatedResponse,
     ProjectMemberAssignRequest,
     ProjectMemberResponse,
+    ProviderPresetResponse,
+    ProviderPresetsListResponse,
     UserSummary,
 )
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
 from app.core.security import (
+    TokenEncryptor,
     generate_opaque_token,
     hash_password,
     hash_token,
     validate_password_policy,
 )
+from app.core.ssrf import validate_llm_base_url
 from app.db.models import (
     AuditLog,
     IngestionRun,
+    LLMProviderConfig,
     LLMUsage,
     PasswordResetToken,
     Project,
     ProjectMember,
     User,
     UserSession,
+)
+from app.llm.factory import test_provider_connection
+from app.llm.presets import (
+    DEFAULT_MODEL_CAPABILITIES,
+    PRESETS_BY_ID,
+    PRESETS_LAST_VERIFIED,
+    PROVIDER_PRESETS,
+    mask_api_key_last4,
+    resolve_embedding_dimensions,
 )
 from app.services.audit_service import record_audit_event
 from app.services.email_provider import EmailProvider, build_password_reset_email
@@ -586,6 +606,22 @@ async def get_llm_usage_summary(
         )
     ).all()
 
+    by_provider_rows = (
+        await db.execute(
+            select(
+                LLMUsage.provider,
+                LLMUsage.model,
+                func.count(LLMUsage.id),
+                func.coalesce(func.sum(LLMUsage.input_tokens), 0),
+                func.coalesce(func.sum(LLMUsage.output_tokens), 0),
+                func.coalesce(func.sum(LLMUsage.estimated_cost_usd), 0.0),
+            )
+            .where(LLMUsage.organization_id == admin.organization_id)
+            .group_by(LLMUsage.provider, LLMUsage.model)
+            .order_by(func.count(LLMUsage.id).desc())
+        )
+    ).all()
+
     return LLMUsageSummaryResponse(
         total_calls=int(totals_row[0]),
         total_input_tokens=int(totals_row[1]),
@@ -603,4 +639,433 @@ async def get_llm_usage_summary(
             }
             for row in by_project_rows
         ],
+        by_provider=[
+            {
+                "provider": str(row[0]),
+                "model": str(row[1]),
+                "calls": int(row[2]),
+                "input_tokens": int(row[3]),
+                "output_tokens": int(row[4]),
+                "cost_usd": round(float(row[5]), 6),
+            }
+            for row in by_provider_rows
+        ],
     )
+
+
+def _validate_optional_provider_url(
+    *,
+    preset_id: str,
+    raw_url: str | None,
+    settings: Settings,
+) -> str | None:
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        preset = PRESETS_BY_ID.get(preset_id)
+        cleaned = preset.base_url if preset is not None else ""
+    if preset_id in {"anthropic", "fake"} and not cleaned:
+        return None
+    if preset_id == "custom" and not cleaned:
+        raise AppError(
+            status_code=422,
+            title="Base URL Required",
+            detail="Custom OpenAI-compatible providers require a base URL.",
+        )
+    if cleaned:
+        return validate_llm_base_url(cleaned, settings, resolve_dns=True)
+    return None
+
+
+@router.get("/llm-presets", response_model=ProviderPresetsListResponse)
+async def list_llm_presets(
+    admin: Annotated[User, Depends(require_admin)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> ProviderPresetsListResponse:
+    """Return verified LLM/embedding provider presets and default model capabilities."""
+    _ = admin
+    return ProviderPresetsListResponse(
+        last_verified=PRESETS_LAST_VERIFIED,
+        allow_local_llm=settings.allow_local_llm,
+        presets=[
+            ProviderPresetResponse(
+                id=p.id,
+                name=p.name,
+                adapter_kind=p.adapter_kind,
+                base_url=p.base_url,
+                key_help_url=p.key_help_url,
+                default_bulk_model=p.default_bulk_model,
+                default_answer_model=p.default_answer_model,
+                default_embedding_model=p.default_embedding_model,
+                requires_api_key=p.requires_api_key,
+                is_local=p.is_local,
+                free_tier_note=p.free_tier_note,
+            )
+            for p in PROVIDER_PRESETS
+        ],
+        default_capabilities=[
+            ModelCapabilitySchema(
+                model_id=c.model_id,
+                context_window=c.context_window,
+                supports_tools=c.supports_tools,
+                supports_json_mode=c.supports_json_mode,
+                supports_streaming=c.supports_streaming,
+                input_price_per_million=c.input_price_per_million,
+                output_price_per_million=c.output_price_per_million,
+                rpm_limit=c.rpm_limit,
+                tpm_limit=c.tpm_limit,
+            )
+            for c in DEFAULT_MODEL_CAPABILITIES.values()
+        ],
+    )
+
+
+@router.get("/llm-providers", response_model=list[LLMProviderConfigResponse])
+async def list_llm_providers(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[LLMProviderConfigResponse]:
+    """List encrypted provider configs for the organization without exposing API keys."""
+    rows = (
+        (
+            await db.execute(
+                select(LLMProviderConfig)
+                .where(LLMProviderConfig.organization_id == admin.organization_id)
+                .order_by(LLMProviderConfig.is_default.desc(), LLMProviderConfig.updated_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [LLMProviderConfigResponse.model_validate(r) for r in rows]
+
+
+@router.post("/llm-providers", response_model=LLMProviderConfigResponse, status_code=201)
+async def create_llm_provider(
+    payload: LLMProviderConfigCreateRequest,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> LLMProviderConfigResponse:
+    """Create and encrypt a provider configuration scoped to org or a project."""
+    preset_id = payload.preset.strip().lower()
+    if preset_id not in PRESETS_BY_ID and preset_id != "fake":
+        raise AppError(
+            status_code=422,
+            title="Unsupported Provider Preset",
+            detail=f"Unknown provider preset '{payload.preset}'.",
+        )
+
+    if payload.project_id is not None:
+        proj = (
+            await db.execute(
+                select(Project).where(
+                    Project.id == payload.project_id,
+                    Project.organization_id == admin.organization_id,
+                    Project.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if proj is None:
+            raise AppError(status_code=404, title="Project Not Found", detail="Project not found.")
+
+    validated_base = _validate_optional_provider_url(
+        preset_id=preset_id, raw_url=payload.base_url, settings=settings
+    )
+    validated_emb_base = (
+        validate_llm_base_url(payload.embedding_base_url, settings, resolve_dns=True)
+        if payload.embedding_base_url and payload.embedding_base_url.strip()
+        else None
+    )
+    fb_preset = payload.fallback_preset.strip().lower() if payload.fallback_preset else None
+    validated_fb_base = (
+        _validate_optional_provider_url(
+            preset_id=fb_preset, raw_url=payload.fallback_base_url, settings=settings
+        )
+        if fb_preset
+        else None
+    )
+
+    encryptor = TokenEncryptor.from_settings(settings)
+    raw_key = payload.api_key.strip() if payload.api_key and payload.api_key.strip() else None
+    raw_emb_key = (
+        payload.embedding_api_key.strip()
+        if payload.embedding_api_key and payload.embedding_api_key.strip()
+        else None
+    )
+    raw_fb_key = (
+        payload.fallback_api_key.strip()
+        if payload.fallback_api_key and payload.fallback_api_key.strip()
+        else None
+    )
+
+    if payload.is_default:
+        scope_filter = (
+            LLMProviderConfig.project_id == payload.project_id
+            if payload.project_id is not None
+            else LLMProviderConfig.project_id.is_(None)
+        )
+        await db.execute(
+            update(LLMProviderConfig)
+            .where(LLMProviderConfig.organization_id == admin.organization_id, scope_filter)
+            .values(is_default=False)
+        )
+
+    emb_dims = resolve_embedding_dimensions(
+        payload.embedding_model, payload.embedding_dimensions
+    )
+    cfg = LLMProviderConfig(
+        organization_id=admin.organization_id,
+        project_id=payload.project_id,
+        name=payload.name.strip(),
+        preset=preset_id,
+        base_url=validated_base,
+        encrypted_api_key=encryptor.encrypt(raw_key) if raw_key else None,
+        api_key_last4=mask_api_key_last4(raw_key),
+        bulk_model=payload.bulk_model.strip(),
+        answer_model=payload.answer_model.strip(),
+        embedding_provider=payload.embedding_provider.strip().lower(),
+        embedding_model=payload.embedding_model.strip(),
+        embedding_dimensions=emb_dims,
+        embedding_base_url=validated_emb_base,
+        encrypted_embedding_api_key=encryptor.encrypt(raw_emb_key) if raw_emb_key else None,
+        embedding_api_key_last4=mask_api_key_last4(raw_emb_key),
+        fallback_preset=fb_preset,
+        fallback_base_url=validated_fb_base,
+        fallback_encrypted_api_key=encryptor.encrypt(raw_fb_key) if raw_fb_key else None,
+        fallback_api_key_last4=mask_api_key_last4(raw_fb_key),
+        fallback_model=payload.fallback_model.strip() if payload.fallback_model else None,
+        capabilities_json=payload.capabilities,
+        is_active=payload.is_active,
+        is_default=payload.is_default,
+    )
+    db.add(cfg)
+    await db.flush()
+    await record_audit_event(
+        db,
+        organization_id=admin.organization_id,
+        project_id=payload.project_id,
+        actor_user_id=admin.id,
+        action="admin.llm_provider_created",
+        target_type="llm_provider_config",
+        target_id=str(cfg.id),
+        details={"preset": cfg.preset, "answer_model": cfg.answer_model},
+    )
+    await db.commit()
+    await db.refresh(cfg)
+    return LLMProviderConfigResponse.model_validate(cfg)
+
+
+@router.patch("/llm-providers/{config_id}", response_model=LLMProviderConfigResponse)
+async def update_llm_provider(
+    config_id: UUID,
+    payload: LLMProviderConfigUpdateRequest,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> LLMProviderConfigResponse:
+    """Update an encrypted provider configuration without exposing stored secrets."""
+    cfg = (
+        await db.execute(
+            select(LLMProviderConfig).where(
+                LLMProviderConfig.id == config_id,
+                LLMProviderConfig.organization_id == admin.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if cfg is None:
+        raise AppError(
+            status_code=404, title="Provider Config Not Found", detail="Configuration not found."
+        )
+
+    if payload.name is not None:
+        cfg.name = payload.name.strip()
+    if payload.preset is not None:
+        preset_id = payload.preset.strip().lower()
+        if preset_id not in PRESETS_BY_ID and preset_id != "fake":
+            raise AppError(
+                status_code=422,
+                title="Unsupported Provider Preset",
+                detail=f"Unknown provider preset '{payload.preset}'.",
+            )
+        cfg.preset = preset_id
+
+    if payload.base_url is not None or payload.preset is not None:
+        raw_base = payload.base_url if payload.base_url is not None else cfg.base_url
+        cfg.base_url = _validate_optional_provider_url(
+            preset_id=cfg.preset, raw_url=raw_base, settings=settings
+        )
+
+    encryptor = TokenEncryptor.from_settings(settings)
+    if payload.api_key is not None and payload.api_key.strip():
+        raw_k = payload.api_key.strip()
+        cfg.encrypted_api_key = encryptor.encrypt(raw_k)
+        cfg.api_key_last4 = mask_api_key_last4(raw_k)
+
+    if payload.bulk_model is not None:
+        cfg.bulk_model = payload.bulk_model.strip()
+    if payload.answer_model is not None:
+        cfg.answer_model = payload.answer_model.strip()
+    if payload.embedding_provider is not None:
+        cfg.embedding_provider = payload.embedding_provider.strip().lower()
+    if payload.embedding_model is not None:
+        cfg.embedding_model = payload.embedding_model.strip()
+        cfg.embedding_dimensions = resolve_embedding_dimensions(
+            cfg.embedding_model, payload.embedding_dimensions or cfg.embedding_dimensions
+        )
+    elif payload.embedding_dimensions is not None:
+        cfg.embedding_dimensions = payload.embedding_dimensions
+
+    if payload.embedding_base_url is not None:
+        cfg.embedding_base_url = (
+            validate_llm_base_url(payload.embedding_base_url, settings, resolve_dns=True)
+            if payload.embedding_base_url.strip()
+            else None
+        )
+    if payload.embedding_api_key is not None and payload.embedding_api_key.strip():
+        raw_ek = payload.embedding_api_key.strip()
+        cfg.encrypted_embedding_api_key = encryptor.encrypt(raw_ek)
+        cfg.embedding_api_key_last4 = mask_api_key_last4(raw_ek)
+
+    if payload.fallback_preset is not None:
+        cfg.fallback_preset = payload.fallback_preset.strip().lower() or None
+    if payload.fallback_base_url is not None:
+        cfg.fallback_base_url = (
+            validate_llm_base_url(payload.fallback_base_url, settings, resolve_dns=True)
+            if payload.fallback_base_url.strip()
+            else None
+        )
+    if payload.fallback_api_key is not None and payload.fallback_api_key.strip():
+        raw_fk = payload.fallback_api_key.strip()
+        cfg.fallback_encrypted_api_key = encryptor.encrypt(raw_fk)
+        cfg.fallback_api_key_last4 = mask_api_key_last4(raw_fk)
+    if payload.fallback_model is not None:
+        cfg.fallback_model = payload.fallback_model.strip() or None
+
+    if payload.capabilities is not None:
+        cfg.capabilities_json = payload.capabilities
+    if payload.is_active is not None:
+        cfg.is_active = payload.is_active
+    if payload.is_default is not None:
+        if payload.is_default:
+            scope_filter = (
+                LLMProviderConfig.project_id == cfg.project_id
+                if cfg.project_id is not None
+                else LLMProviderConfig.project_id.is_(None)
+            )
+            await db.execute(
+                update(LLMProviderConfig)
+                .where(
+                    LLMProviderConfig.organization_id == admin.organization_id,
+                    scope_filter,
+                    LLMProviderConfig.id != cfg.id,
+                )
+                .values(is_default=False)
+            )
+        cfg.is_default = payload.is_default
+
+    await record_audit_event(
+        db,
+        organization_id=admin.organization_id,
+        project_id=cfg.project_id,
+        actor_user_id=admin.id,
+        action="admin.llm_provider_updated",
+        target_type="llm_provider_config",
+        target_id=str(cfg.id),
+        details={"preset": cfg.preset, "answer_model": cfg.answer_model},
+    )
+    await db.commit()
+    await db.refresh(cfg)
+    return LLMProviderConfigResponse.model_validate(cfg)
+
+
+@router.delete("/llm-providers/{config_id}", status_code=204)
+async def delete_llm_provider(
+    config_id: UUID,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    """Delete an organization or project LLM provider configuration."""
+    cfg = (
+        await db.execute(
+            select(LLMProviderConfig).where(
+                LLMProviderConfig.id == config_id,
+                LLMProviderConfig.organization_id == admin.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if cfg is None:
+        raise AppError(
+            status_code=404, title="Provider Config Not Found", detail="Configuration not found."
+        )
+    await record_audit_event(
+        db,
+        organization_id=admin.organization_id,
+        project_id=cfg.project_id,
+        actor_user_id=admin.id,
+        action="admin.llm_provider_deleted",
+        target_type="llm_provider_config",
+        target_id=str(cfg.id),
+    )
+    await db.delete(cfg)
+    await db.commit()
+
+
+@router.post("/llm-providers/test-draft", response_model=LLMProviderTestResponse)
+async def test_draft_llm_provider(
+    payload: LLMProviderTestRequest,
+    request: Request,
+    admin: Annotated[User, Depends(require_admin)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> LLMProviderTestResponse:
+    """Run a tiny test inference call against draft provider settings."""
+    _ = admin
+    http_client = getattr(request.app.state, "llm_test_http_client", None)
+    result = await test_provider_connection(
+        settings=settings,
+        preset=payload.preset.strip().lower(),
+        base_url=payload.base_url,
+        api_key=payload.api_key,
+        model=payload.model.strip(),
+        http_client=http_client,
+    )
+    return LLMProviderTestResponse(**result)
+
+
+@router.post("/llm-providers/{config_id}/test", response_model=LLMProviderTestResponse)
+async def test_saved_llm_provider(
+    config_id: UUID,
+    request: Request,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> LLMProviderTestResponse:
+    """Test a saved provider configuration and record latency and capabilities."""
+    cfg = (
+        await db.execute(
+            select(LLMProviderConfig).where(
+                LLMProviderConfig.id == config_id,
+                LLMProviderConfig.organization_id == admin.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if cfg is None:
+        raise AppError(
+            status_code=404, title="Provider Config Not Found", detail="Configuration not found."
+        )
+    encryptor = TokenEncryptor.from_settings(settings)
+    raw_key = encryptor.decrypt(cfg.encrypted_api_key) if cfg.encrypted_api_key else None
+    http_client = getattr(request.app.state, "llm_test_http_client", None)
+
+    result = await test_provider_connection(
+        settings=settings,
+        preset=cfg.preset,
+        base_url=cfg.base_url,
+        api_key=raw_key,
+        model=cfg.answer_model,
+        http_client=http_client,
+    )
+    cfg.last_tested_at = datetime.now(UTC)
+    cfg.last_test_status = "ok"
+    cfg.last_test_latency_ms = int(result["latency_ms"])
+    await db.commit()
+    return LLMProviderTestResponse(**result)

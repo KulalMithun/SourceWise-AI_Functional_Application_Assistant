@@ -42,15 +42,26 @@ class Settings(BaseSettings):
     login_max_failed_attempts: int = Field(default=5, ge=3, le=20)
     login_lockout_base_seconds: int = Field(default=30, ge=5, le=300)
 
-    llm_provider: Literal["anthropic", "openai", "fake"] = "anthropic"
+    llm_provider: str = "anthropic"
+    llm_base_url: str = ""
+    llm_api_key: str = ""
     llm_fast_model: str = "claude-3-5-haiku-latest"
     llm_strong_model: str = "claude-sonnet-4-20250514"
+    llm_fallback_provider: str = ""
+    llm_fallback_model: str = ""
+    llm_fallback_base_url: str = ""
+    llm_fallback_api_key: str = ""
+    llm_rpm_limit: int = Field(default=30, ge=1, le=10000)
+    llm_tpm_limit: int = Field(default=12000, ge=100, le=5000000)
+    allow_local_llm: bool = False
     anthropic_api_key: str = ""
     openai_api_key: str = ""
     openai_base_url: str = ""
-    embedding_provider: Literal["openai", "voyage", "fake"] = "openai"
-    embedding_model: str = "text-embedding-3-small"
-    embedding_dimensions: int = Field(default=1536, ge=64, le=3072)
+    embedding_provider: str = "local"
+    embedding_model: str = "local-code-384"
+    embedding_dimensions: int = Field(default=384, ge=64, le=3072)
+    embedding_base_url: str = ""
+    embedding_api_key: str = ""
     voyage_api_key: str = ""
 
     global_daily_llm_budget_usd: float = Field(default=25.0, ge=0.1)

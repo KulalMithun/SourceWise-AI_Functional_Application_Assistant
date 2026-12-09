@@ -102,13 +102,23 @@ async def hybrid_search_chunks(
             """
             SELECT id, 1 - (embedding <=> CAST(:qvec AS vector)) AS sim
             FROM chunks
-            WHERE project_id = :pid AND embedding IS NOT NULL
+            WHERE project_id = :pid
+              AND embedding IS NOT NULL
+              AND vector_dims(embedding) = :qdim
             ORDER BY embedding <=> CAST(:qvec AS vector)
             LIMIT :lim
             """
         )
         vec_rows = (
-            await db.execute(vec_sql, {"pid": project_id, "qvec": str(query_vec), "lim": top_k * 3})
+            await db.execute(
+                vec_sql,
+                {
+                    "pid": project_id,
+                    "qvec": str(query_vec),
+                    "qdim": len(query_vec),
+                    "lim": top_k * 3,
+                },
+            )
         ).all()
         vector_ranked = [(row[0], float(row[1])) for row in vec_rows]
 

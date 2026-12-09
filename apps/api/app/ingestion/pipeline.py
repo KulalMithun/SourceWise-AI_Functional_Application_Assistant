@@ -52,11 +52,14 @@ from app.llm.base import (
     EmbeddingProvider,
     LLMProvider,
     LLMResult,
+    active_model_for_provider,
+    budget_prompt_segments,
     check_llm_budgets,
     complete_structured_with_repair,
     record_llm_usage,
 )
-from app.llm.factory import build_embedding_provider, build_llm_provider
+from app.llm.factory import resolve_providers_for_scope
+from app.llm.rate_limit import RateLimitWaitCallback
 from app.prompts.v1 import (
     FILE_ENRICHMENT_SYSTEM,
     PROMPT_VERSION,
@@ -212,8 +215,42 @@ async def run_ingestion_pipeline(
     project.status = "ingesting"
     await db.commit()
 
-    llm = llm_provider or build_llm_provider(settings)
-    embedder = embedding_provider or build_embedding_provider(settings)
+    if llm_provider is not None and embedding_provider is not None:
+        llm = llm_provider
+        embedder = embedding_provider
+    else:
+        resolved_llm, resolved_embedder, _ = await resolve_providers_for_scope(
+            db,
+            settings=settings,
+            organization_id=project.organization_id,
+            project_id=project.id,
+            redis_client=redis_client,
+        )
+        llm = llm_provider or resolved_llm
+        embedder = embedding_provider or resolved_embedder
+
+    run.llm_provider = llm.provider_name
+    run.llm_model = active_model_for_provider(llm, "strong")
+    run.embedding_provider = embedder.provider_name
+    run.embedding_model = embedder.model_name
+    await db.commit()
+
+    def _make_rate_limit_cb(stage_name: str) -> RateLimitWaitCallback:
+        async def _on_wait(_wait_seconds: float, reason: str) -> None:
+            stages[stage_name].detail_message = reason[:500]
+            run.heartbeat_at = datetime.now(UTC)
+            await db.commit()
+            await _publish_progress(
+                redis_client,
+                run.id,
+                {
+                    "type": "rate_limit_wait",
+                    "stage": stage_name,
+                    "detail_message": stages[stage_name].detail_message,
+                },
+            )
+
+        return _on_wait
 
     cred = (
         await db.execute(select(RepoCredential).where(RepoCredential.project_id == project.id))
@@ -756,10 +793,18 @@ async def run_ingestion_pipeline(
                     )
                     continue
 
-                user_prompt = (
+                header_prompt = (
                     f"Analyze file '{sf.path}' (module: {sf.module_name}, "
-                    f"language: {sf.language}).\n"
-                    f"{wrap_untrusted_code(sf.path, sf.content[:12000])}"
+                    f"language: {sf.language})."
+                )
+                code_block = wrap_untrusted_code(sf.path, sf.content)
+                user_prompt = budget_prompt_segments(
+                    system_prompt=FILE_ENRICHMENT_SYSTEM,
+                    header_prompt=header_prompt,
+                    segments=[code_block],
+                    model_id=active_model_for_provider(llm, "fast"),
+                    max_output_tokens=2000,
+                    capability_overrides=getattr(llm, "capability_overrides", None),
                 )
                 try:
                     enriched, res = await complete_structured_with_repair(
@@ -768,6 +813,7 @@ async def run_ingestion_pipeline(
                         user_prompt=user_prompt,
                         schema=FileEnrichmentSchema,
                         tier="fast",
+                        on_rate_limit_wait=_make_rate_limit_cb("llm_enrichment"),
                     )
                     await record_llm_usage(
                         db,
@@ -914,6 +960,7 @@ async def run_ingestion_pipeline(
                 items=list(all_items),
                 ev_by_item=ev_by_item,
                 src_by_path=src_by_path,
+                on_rate_limit_wait=_make_rate_limit_cb("plain_language_summary"),
             )
             for sres in summary_results:
                 await record_llm_usage(
@@ -964,10 +1011,21 @@ async def run_ingestion_pipeline(
                 .all()
             )
 
+            target_dims = int(getattr(embedder, "dimensions", 384))
+            embedding_changed = (
+                project.embedding_model != embedder.model_name
+                or project.embedding_dimensions != target_dims
+            )
             uncached_chunks: list[Chunk] = []
             for chunk_row in chunks:
-                if chunk_row.content_hash in cached_embeddings:
-                    chunk_row.embedding = cached_embeddings[chunk_row.content_hash]
+                cached_vec = cached_embeddings.get(chunk_row.content_hash)
+                if (
+                    not embedding_changed
+                    and cached_vec is not None
+                    and isinstance(cached_vec, list)
+                    and len(cached_vec) == target_dims
+                ):
+                    chunk_row.embedding = cached_vec
                 else:
                     uncached_chunks.append(chunk_row)
 
@@ -979,6 +1037,10 @@ async def run_ingestion_pipeline(
                 vectors = await embedder.embed_texts(texts)
                 for chunk_row, vec in zip(batch, vectors, strict=True):
                     chunk_row.embedding = vec
+                    target_dims = len(vec) if vec else target_dims
+            project.embedding_provider = embedder.provider_name
+            project.embedding_model = embedder.model_name
+            project.embedding_dimensions = target_dims
             await db.flush()
 
             if db.bind and db.bind.dialect.name == "postgresql":
@@ -990,7 +1052,9 @@ async def run_ingestion_pipeline(
                     ),
                     {"pid": project.id},
                 )
-            stages["embed_and_index"].detail_message = f"Indexed {len(chunks)} AST chunks."
+            stages["embed_and_index"].detail_message = (
+                f"Indexed {len(chunks)} AST chunks ({embedder.model_name}, {target_dims}d)."
+            )
 
         await execute_stage("embed_and_index", _stage_embed)
 

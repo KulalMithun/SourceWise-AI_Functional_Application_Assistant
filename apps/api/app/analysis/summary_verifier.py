@@ -8,7 +8,14 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.db.models import KnowledgeEvidence, KnowledgeItem, SourceFile
-from app.llm.base import LLMProvider, LLMResult, complete_structured_with_repair
+from app.llm.base import (
+    LLMProvider,
+    LLMResult,
+    active_model_for_provider,
+    budget_prompt_segments,
+    complete_structured_with_repair,
+)
+from app.llm.rate_limit import RateLimitWaitCallback
 from app.prompts.v1 import PLAIN_LANGUAGE_SUMMARY_SYSTEM
 
 _HTTP_VERB_RE = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE)\b")
@@ -361,14 +368,27 @@ async def generate_plain_language_summary(
     items: list[KnowledgeItem],
     ev_by_item: dict[Any, list[KnowledgeEvidence]],
     src_by_path: dict[str, SourceFile],
+    on_rate_limit_wait: RateLimitWaitCallback | None = None,
 ) -> tuple[PlainLanguageSummarySchema, list[LLMResult]]:
     """Run plain-language summary generation with verification retries and unconfirmed isolation."""
-    base_prompt = _build_evidence_inventory_prompt(
+    raw_inventory = _build_evidence_inventory_prompt(
         project_name=project_name,
         commit_sha=commit_sha,
         items=items,
         ev_by_item=ev_by_item,
         src_by_path=src_by_path,
+    )
+    strong_model = active_model_for_provider(llm, "strong")
+    overrides = getattr(llm, "capability_overrides", None)
+    inv_lines = raw_inventory.splitlines()
+    header_line = inv_lines[0] if inv_lines else f"Project: {project_name}"
+    base_prompt = budget_prompt_segments(
+        system_prompt=PLAIN_LANGUAGE_SUMMARY_SYSTEM,
+        header_prompt=header_line,
+        segments=inv_lines[1:],
+        model_id=strong_model,
+        max_output_tokens=2200,
+        capability_overrides=overrides,
     )
     results: list[LLMResult] = []
     last_issues: list[str] = []
@@ -387,6 +407,7 @@ async def generate_plain_language_summary(
             user_prompt=prompt,
             schema=PlainLanguageSummarySchema,
             tier="strong",
+            on_rate_limit_wait=on_rate_limit_wait,
         )
         results.append(res)
         last_candidate = candidate

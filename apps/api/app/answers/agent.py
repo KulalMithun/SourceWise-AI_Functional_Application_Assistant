@@ -13,11 +13,13 @@ from app.db.models import AnswerCitation, Message, Project
 from app.llm.base import (
     EmbeddingProvider,
     LLMProvider,
+    active_model_for_provider,
+    budget_prompt_segments,
     check_llm_budgets,
     complete_structured_with_repair,
     record_llm_usage,
 )
-from app.llm.factory import build_embedding_provider, build_llm_provider
+from app.llm.factory import resolve_providers_for_scope
 from app.prompts.v1 import PROMPT_VERSION, QA_SYNTHESIS_SYSTEM, wrap_untrusted_code
 from app.retrieval.search import ReadOnlyProjectToolbox
 
@@ -54,6 +56,8 @@ class FinalQAAnswer(BaseModel):
     developer_questions: list[str] = Field(default_factory=list)
     prompt_version: str = PROMPT_VERSION
     analyzed_commit_sha: str | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
 
 
 def classify_question(question: str) -> str:
@@ -109,8 +113,15 @@ async def answer_functional_question(
         db, settings=settings, organization_id=project.organization_id, project_id=project.id
     )
 
-    llm = llm_provider or build_llm_provider(settings)
-    embedder = embedding_provider or build_embedding_provider(settings)
+    if llm_provider is not None and embedding_provider is not None:
+        llm = llm_provider
+        embedder = embedding_provider
+    else:
+        resolved_llm, resolved_embedder, _ = await resolve_providers_for_scope(
+            db, settings=settings, organization_id=project.organization_id, project_id=project.id
+        )
+        llm = llm_provider or resolved_llm
+        embedder = embedding_provider or resolved_embedder
     toolbox = ReadOnlyProjectToolbox(db, project.id, embedder)
 
     category = classify_question(question)
@@ -206,10 +217,22 @@ async def answer_functional_question(
     else:
         prompt_parts.append("Retrieved Source Evidence: NONE")
 
+    answer_model = active_model_for_provider(llm, "strong")
+    overrides = getattr(llm, "capability_overrides", None)
+    header_prompt = "\n\n".join(prompt_parts[:3])
+    budgeted_prompt = budget_prompt_segments(
+        system_prompt=QA_SYNTHESIS_SYSTEM,
+        header_prompt=header_prompt,
+        segments=prompt_parts[3:],
+        model_id=answer_model,
+        max_output_tokens=2400,
+        capability_overrides=overrides,
+    )
+
     draft, llm_res = await complete_structured_with_repair(
         llm,
         system_prompt=QA_SYNTHESIS_SYSTEM,
-        user_prompt="\n\n".join(prompt_parts),
+        user_prompt=budgeted_prompt,
         schema=StructuredQADraft,
         tier="strong",
         max_tokens=2400,
@@ -275,6 +298,8 @@ async def answer_functional_question(
         what_dev_should_confirm=draft.what_dev_should_confirm,
         is_not_enough_evidence=is_nee,
         analyzed_commit_sha=project.analyzed_commit_sha,
+        llm_provider=llm_res.provider,
+        llm_model=llm_res.model,
     )
     final.developer_questions = generate_developer_questions(final)
     return final
@@ -307,6 +332,8 @@ async def persist_qa_turn(
         confidence=answer.confidence,
         is_not_enough_evidence=answer.is_not_enough_evidence,
         prompt_version=answer.prompt_version,
+        llm_provider=answer.llm_provider,
+        llm_model=answer.llm_model,
     )
     db.add(assistant_msg)
     await db.flush()

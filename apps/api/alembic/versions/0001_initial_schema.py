@@ -25,10 +25,8 @@ def upgrade() -> None:
     Base.metadata.create_all(bind=bind)
 
     if bind.dialect.name == "postgresql":
-        op.execute(
-            "CREATE INDEX IF NOT EXISTS ix_chunks_embedding_hnsw "
-            "ON chunks USING hnsw (embedding vector_cosine_ops)"
-        )
+        # chunks.embedding uses variable-dimension vector() so multi-provider models
+        # (384d/768d/1536d/3072d) share one column; HNSW requires fixed dimensions.
         op.execute(
             "CREATE INDEX IF NOT EXISTS ix_chunks_search_tsv_gin "
             "ON chunks USING gin (search_tsv)"

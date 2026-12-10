@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, get_settings
 
@@ -16,8 +17,13 @@ def create_engine_from_settings(settings: Settings) -> AsyncEngine:
     """Create an async SQLAlchemy engine configured for Postgres or SQLite test URLs."""
     kwargs: dict[str, object] = {"echo": settings.debug, "pool_pre_ping": True}
     if settings.database_url.startswith("postgresql"):
-        kwargs["pool_size"] = 10
-        kwargs["max_overflow"] = 20
+        if settings.db_use_null_pool:
+            kwargs["poolclass"] = NullPool
+        else:
+            kwargs["pool_size"] = settings.db_pool_size
+            kwargs["max_overflow"] = settings.db_max_overflow
+            kwargs["pool_recycle"] = settings.db_pool_recycle
+            kwargs["pool_timeout"] = settings.db_pool_timeout
     return create_async_engine(settings.database_url, **kwargs)
 
 
@@ -67,7 +73,13 @@ async def dispose_db_engine() -> None:
 
 
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI dependency yielding a database session."""
+    """FastAPI dependency yielding a database session with guaranteed rollback/close."""
     factory = get_session_factory()
     async with factory() as session:
-        yield session
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()

@@ -12,6 +12,7 @@ from app.core.exceptions import AppError
 
 _BLOCKED_HOSTNAMES = {"localhost", "localhost.localdomain", "metadata.google.internal"}
 _LOCALHOST_NAMES = {"localhost", "localhost.localdomain", "127.0.0.1", "::1"}
+_NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
 
 
 class SSRFError(AppError):
@@ -28,12 +29,13 @@ class SSRFError(AppError):
 
 def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Return True if an IP belongs to private, loopback, link-local, or reserved ranges."""
-    if (
-        isinstance(ip, ipaddress.IPv6Address)
-        and ip.ipv4_mapped is not None
-        and _is_disallowed_ip(ip.ipv4_mapped)
-    ):
-        return True
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return _is_disallowed_ip(ip.ipv4_mapped)
+        # RFC 6052 Well-Known NAT64 prefix (64:ff9b::/96) wraps an IPv4 address in the last 32 bits;
+        # Python marks it is_reserved=True, so validate the embedded IPv4 address directly.
+        if ip in _NAT64_WELL_KNOWN_PREFIX:
+            return _is_disallowed_ip(ipaddress.IPv4Address(ip.packed[-4:]))
     return (
         ip.is_private
         or ip.is_loopback

@@ -308,20 +308,23 @@ async def ask_question_stream(
         target_id=str(assistant_msg.id),
     )
     await db.commit()
+    answer_text = answer.short_answer
+    final_payload = json.dumps(
+        {
+            "type": "final",
+            "message_id": str(assistant_msg.id),
+            "answer": answer.model_dump(),
+        }
+    )
+    # Release the DB connection before streaming SSE chunks to the client.
+    await db.close()
 
     async def sse_gen() -> AsyncIterator[str]:
-        words = answer.short_answer.split(" ")
+        words = answer_text.split(" ")
         for idx in range(0, len(words), 6):
             chunk = " ".join(words[idx : idx + 6]) + " "
             yield f"data: {json.dumps({'type': 'delta', 'text': chunk})}\n\n"
             await asyncio.sleep(0.01)
-        final_payload = json.dumps(
-            {
-                "type": "final",
-                "message_id": str(assistant_msg.id),
-                "answer": answer.model_dump(),
-            }
-        )
         yield f"data: {final_payload}\n\n"
 
     return StreamingResponse(
@@ -410,7 +413,9 @@ async def create_share_link(
     ).scalar_one_or_none()
     if conv is None:
         raise AppError(status_code=404, title="Conversation Not Found", detail="Thread not found.")
-    if not conv.share_token:
-        conv.share_token = generate_opaque_token(18)
+    share_token = conv.share_token
+    if not share_token:
+        share_token = generate_opaque_token(18)
+        conv.share_token = share_token
         await db.commit()
-    return {"share_token": conv.share_token}
+    return {"share_token": share_token}

@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql+asyncpg://sourcewise:sourcewise_dev_password@localhost:5432/sourcewise"
     )
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=5, ge=0, le=50)
+    db_pool_recycle: int = Field(default=300, ge=30, le=3600)
+    db_pool_timeout: int = Field(default=30, ge=5, le=120)
+    db_use_null_pool: bool = False
     redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret_key: str = Field(default=_UNSAFE_JWT_DEFAULT, min_length=32)

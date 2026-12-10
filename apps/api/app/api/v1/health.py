@@ -6,15 +6,12 @@ import shutil
 import subprocess
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db
 from app.api.v1.schemas import HealthResponse, VersionResponse
+from app.db.session import get_session_factory
 
 router = APIRouter(tags=["Health"])
 _PROCESS_START_DATE = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -58,34 +55,35 @@ async def healthz() -> HealthResponse:
 
 
 @router.get("/readyz", response_model=HealthResponse)
-async def readyz(
-    request: Request,
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> JSONResponse:
+async def readyz(request: Request) -> JSONResponse:
     """Readiness probe verifying PostgreSQL connectivity, Alembic version table, and Redis."""
     checks: dict[str, str] = {}
     healthy = True
 
-    try:
-        await db.execute(text("SELECT 1"))
-        checks["database"] = "ok"
-    except Exception:
-        checks["database"] = "unavailable"
-        healthy = False
-
-    if checks.get("database") == "ok" and db.bind and db.bind.dialect.name == "postgresql":
+    factory = get_session_factory()
+    async with factory() as db:
         try:
-            ver = (
-                await db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
-            ).scalar_one_or_none()
-            checks["migrations"] = "ok" if ver else "pending"
-            if not ver:
-                healthy = False
+            await db.execute(text("SELECT 1"))
+            checks["database"] = "ok"
         except Exception:
-            checks["migrations"] = "pending"
+            checks["database"] = "unavailable"
             healthy = False
-    elif checks.get("database") == "ok":
-        checks["migrations"] = "ok"
+
+        if checks.get("database") == "ok" and db.bind and db.bind.dialect.name == "postgresql":
+            try:
+                ver = (
+                    await db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+                ).scalar_one_or_none()
+                checks["migrations"] = "ok" if ver else "pending"
+                if not ver:
+                    healthy = False
+            except Exception:
+                checks["migrations"] = "pending"
+                healthy = False
+        elif checks.get("database") == "ok":
+            checks["migrations"] = "ok"
+        await db.rollback()
+        await db.close()
 
     redis_client = getattr(request.app.state, "redis", None)
     if redis_client is not None:
@@ -103,19 +101,22 @@ async def readyz(
 
 
 @router.get("/version", response_model=VersionResponse)
-async def get_version(
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> VersionResponse:
+async def get_version() -> VersionResponse:
     """Return non-sensitive application version, commit SHA, build date, and schema revision."""
     schema_revision: str | None = None
-    try:
-        ver = (
-            await db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
-        ).scalar_one_or_none()
-        if ver is not None:
-            schema_revision = str(ver)
-    except Exception:
-        schema_revision = None
+    factory = get_session_factory()
+    async with factory() as db:
+        try:
+            ver = (
+                await db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+            ).scalar_one_or_none()
+            if ver is not None:
+                schema_revision = str(ver)
+        except Exception:
+            schema_revision = None
+        finally:
+            await db.rollback()
+            await db.close()
 
     return VersionResponse(
         app_version=_resolve_app_version(),

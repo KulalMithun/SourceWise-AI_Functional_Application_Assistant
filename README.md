@@ -71,13 +71,7 @@ SourceWise answers these directly from the real repository implementation at a p
 
 ## Architecture
 
-```text
-Web (Next.js App Router) <--REST/SSE + Cookies/CSRF--> API (FastAPI /api/v1) <--> PostgreSQL 16 (pgvector + FTS + Graph)
-                                                             |
-                                                             +--> Redis <--> Arq Worker (8-stage Ingestion + Doc Gen)
-                                                                                  |
-                                                                      LLMProvider / EmbeddingProvider
-```
+![Architecture](docs/media/07-Architecture.png)
 
 See [docs/architecture.md](docs/architecture.md) and [docs/adr/](docs/adr/) for detailed design notes.
 

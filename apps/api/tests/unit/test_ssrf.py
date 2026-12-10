@@ -63,3 +63,27 @@ def test_fixture_scheme_respects_setting() -> None:
     )
     with pytest.raises(SSRFError):
         validate_repo_url("fixture://../secret", enabled, resolve_dns=False)
+
+
+def test_nat64_validates_embedded_ipv4(
+    monkeypatch: pytest.MonkeyPatch, test_settings: Settings
+) -> None:
+    def fake_public_nat64(*_args: object, **_kwargs: object) -> list[tuple[object, ...]]:
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("4.187.247.160", 443)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::4ba:9dc0", 443, 0, 0)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_public_nat64)
+    assert (
+        validate_repo_url("https://github.com/org/repo", test_settings, resolve_dns=True)
+        == "https://github.com/org/repo"
+    )
+
+    def fake_private_nat64(*_args: object, **_kwargs: object) -> list[tuple[object, ...]]:
+        # 64:ff9b::a9fe:a9fe embeds 169.254.169.254 (cloud metadata link-local)
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::a9fe:a9fe", 443, 0, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_private_nat64)
+    with pytest.raises(SSRFError, match="restricted or internal"):
+        validate_repo_url("https://github.com/org/repo", test_settings, resolve_dns=True)

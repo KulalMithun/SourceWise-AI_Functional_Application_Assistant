@@ -21,6 +21,7 @@ from app.api.v1.schemas import IngestionRunResponse, IngestionStageResponse
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.db.models import IngestionRun, IngestionStage, Project, SourceFile, User
+from app.db.session import get_session_factory
 from app.services.audit_service import record_audit_event
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["Ingestion"])
@@ -187,7 +188,11 @@ async def stream_ingestion_events(
 ) -> StreamingResponse:
     """Stream live ingestion stage progress via Server-Sent Events (SSE)."""
     _ = settings
-    initial = await _load_run_with_stages(db, project.id, run_id)
+    project_id = project.id
+    initial = await _load_run_with_stages(db, project_id, run_id)
+    # Release the request-scoped DB connection immediately before entering the SSE stream.
+    await db.rollback()
+    await db.close()
 
     async def event_generator() -> AsyncIterator[str]:
         snap = json.dumps({"type": "snapshot", "run": initial.model_dump(mode="json")})
@@ -195,10 +200,14 @@ async def stream_ingestion_events(
         if initial.status in {"completed", "failed", "cancelled"}:
             return
 
+        factory = get_session_factory()
         for _ in range(120):
             await asyncio.sleep(1.0)
-            db.expire_all()
-            current = await _load_run_with_stages(db, project.id, run_id)
+            async with factory() as poll_db:
+                try:
+                    current = await _load_run_with_stages(poll_db, project_id, run_id)
+                finally:
+                    await poll_db.close()
             curr_snap = json.dumps({"type": "snapshot", "run": current.model_dump(mode="json")})
             yield f"data: {curr_snap}\n\n"
             if current.status in {"completed", "failed", "cancelled"}:

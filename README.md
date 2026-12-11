@@ -11,49 +11,49 @@
 
 ### Demo Login Credentials
 
-**Admin** (`All repositories`) — Email:
+**Admin** (`All repositories`): Email:
 
 ```text
 admin@sourcewise.dev
 ```
 
-**Admin** (`All repositories`) — Password:
+**Admin** (`All repositories`): Password:
 
 ```text
 AdminPassw0rd!
 ```
 
-**Member A** (`Northstar ERP only`) — Email:
+**Member A** (`Northstar ERP only`): Email:
 
 ```text
 usera@sourcewise.dev
 ```
 
-**Member A** (`Northstar ERP only`) — Password:
+**Member A** (`Northstar ERP only`): Password:
 
 ```text
 MemberAPass0rd!
 ```
 
-**Member B** (`Billing Portal only`) — Email:
+**Member B** (`Billing Portal only`): Email:
 
 ```text
 userb@sourcewise.dev
 ```
 
-**Member B** (`Billing Portal only`) — Password:
+**Member B** (`Billing Portal only`): Password:
 
 ```text
 MemberBPass0rd!
 ```
 
-**Read-Only Demo Viewer** (`Northstar ERP read-only`) — Email:
+**Read-Only Demo Viewer** (`Northstar ERP read-only`): Email:
 
 ```text
 demo.pm@sourcewise.dev
 ```
 
-**Read-Only Demo Viewer** (`Northstar ERP read-only`) — Password:
+**Read-Only Demo Viewer** (`Northstar ERP read-only`): Password:
 
 ```text
 DemoReadOnly1!
@@ -434,7 +434,7 @@ EMBEDDING_DIMENSIONS=384
 
 Measured on the golden ERP benchmark ([eval/golden_erp_set.json](eval/golden_erp_set.json)):
 
-1. **Deterministic CI baseline** (`LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`) — tests retrieval, citation verification, schema completeness, and pipeline determinism without external LLM variance:
+1. **Deterministic CI baseline** (`LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`): tests retrieval, citation verification, schema completeness, and pipeline determinism without external LLM variance:
 
 | Metric | Smoke (14 cases) | Full (40 cases) |
 | --- | --- | --- |
@@ -459,7 +459,7 @@ Measured on the golden ERP benchmark ([eval/golden_erp_set.json](eval/golden_erp
 | Brief Summary Accuracy | **0.0%** (0/2) |
 
 > [!NOTE]
-> `CitationVerifier` enforces **100% citation validity** even with a small 3B local model (`9/9` verified citations), while answer faithfulness and prompt-injection resistance depend heavily on model size—use a larger cloud model (e.g., Claude Sonnet, GPT-4o, Gemini Pro, or Llama 3.3 70B) for production accuracy.
+> `CitationVerifier` enforces **100% citation validity** even with a small 3B local model (`9/9` verified citations), while answer faithfulness and prompt-injection resistance depend heavily on model size; use a larger cloud model (e.g., Claude Sonnet, GPT-4o, Gemini Pro, or Llama 3.3 70B) for production accuracy.
 
 Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 

@@ -4,11 +4,23 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, text
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analysis.models import ParsedFileResult
-from app.db.models import GraphEdge
+from app.core.logging import get_logger
+from app.db.models import GraphEdge, SourceFile
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class GraphBuildResult:
+    """Result counts from building project dependency edges."""
+
+    inserted: int
+    skipped: int
 
 
 @dataclass(frozen=True)
@@ -27,8 +39,8 @@ async def build_project_graph(
     *,
     project_id: UUID,
     parsed_files: list[tuple[UUID, ParsedFileResult]],
-) -> int:
-    """Replace graph_edges for project_id from parsed files and return edge count."""
+) -> GraphBuildResult:
+    """Replace graph_edges for project_id from parsed files, filtering orphaned file refs."""
     await db.execute(delete(GraphEdge).where(GraphEdge.project_id == project_id))
 
     # Index symbols, entities, and routes across the project to resolve cross-file edges
@@ -266,9 +278,49 @@ async def build_project_graph(
                             line_end=ent.line_end,
                         )
 
-    db.add_all(edges)
-    await db.flush()
-    return len(edges)
+    valid_file_ids: set[UUID] = set(
+        (await db.execute(select(SourceFile.id).where(SourceFile.project_id == project_id)))
+        .scalars()
+        .all()
+    )
+    filtered_edges: list[GraphEdge] = []
+    skipped = 0
+    for edge in edges:
+        if edge.evidence_file_id is not None and edge.evidence_file_id not in valid_file_ids:
+            skipped += 1
+            continue
+        filtered_edges.append(edge)
+
+    if skipped:
+        logger.warning(
+            "graph_edges_filtered_missing_source_files",
+            project_id=str(project_id),
+            skipped=skipped,
+        )
+
+    inserted = 0
+    if filtered_edges:
+        try:
+            async with db.begin_nested():
+                db.add_all(filtered_edges)
+                await db.flush()
+            inserted = len(filtered_edges)
+        except IntegrityError as exc:
+            logger.warning(
+                "graph_edges_bulk_insert_integrity_error",
+                project_id=str(project_id),
+                error=str(exc)[:200],
+            )
+            for edge in filtered_edges:
+                try:
+                    async with db.begin_nested():
+                        db.add(edge)
+                        await db.flush()
+                    inserted += 1
+                except IntegrityError:
+                    skipped += 1
+
+    return GraphBuildResult(inserted=inserted, skipped=skipped)
 
 
 def re_normalize_endpoint(endpoint: str) -> str:

@@ -195,21 +195,30 @@ async def stream_ingestion_events(
     await db.close()
 
     async def event_generator() -> AsyncIterator[str]:
-        snap = json.dumps({"type": "snapshot", "run": initial.model_dump(mode="json")})
-        yield f"data: {snap}\n\n"
+        last_snap = json.dumps({"type": "snapshot", "run": initial.model_dump(mode="json")})
+        yield f"data: {last_snap}\n\n"
         if initial.status in {"completed", "failed", "cancelled"}:
             return
 
         factory = get_session_factory()
-        for _ in range(120):
-            await asyncio.sleep(1.0)
+        ticks_since_emit = 0
+        for _ in range(1800):
+            await asyncio.sleep(2.0)
             async with factory() as poll_db:
                 try:
                     current = await _load_run_with_stages(poll_db, project_id, run_id)
                 finally:
                     await poll_db.close()
             curr_snap = json.dumps({"type": "snapshot", "run": current.model_dump(mode="json")})
-            yield f"data: {curr_snap}\n\n"
+            if curr_snap != last_snap:
+                last_snap = curr_snap
+                ticks_since_emit = 0
+                yield f"data: {curr_snap}\n\n"
+            else:
+                ticks_since_emit += 1
+                if ticks_since_emit >= 7:
+                    ticks_since_emit = 0
+                    yield ": keepalive\n\n"
             if current.status in {"completed", "failed", "cancelled"}:
                 return
 

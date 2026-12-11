@@ -87,3 +87,17 @@ def test_nat64_validates_embedded_ipv4(
     monkeypatch.setattr(socket, "getaddrinfo", fake_private_nat64)
     with pytest.raises(SSRFError, match="restricted or internal"):
         validate_repo_url("https://github.com/org/repo", test_settings, resolve_dns=True)
+
+
+def test_allows_docker_host_ollama_when_local_llm_enabled() -> None:
+    from app.core.ssrf import validate_llm_base_url
+
+    disabled = Settings(_env_file=None, app_env="test", allow_local_llm=False)
+    with pytest.raises(SSRFError):
+        validate_llm_base_url("http://host.docker.internal:11434/v1", disabled, resolve_dns=False)
+
+    enabled = Settings(_env_file=None, app_env="test", allow_local_llm=True)
+    assert (
+        validate_llm_base_url("http://host.docker.internal:11434/v1", enabled, resolve_dns=False)
+        == "http://host.docker.internal:11434/v1"
+    )

@@ -4,7 +4,7 @@ import re
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answers.verifier import CandidateCitation, verify_citations
@@ -41,6 +41,23 @@ class StructuredQADraft(BaseModel):
     confidence: Literal["high", "medium", "low"] = "medium"
     what_dev_should_confirm: list[str] = Field(default_factory=list)
     is_not_enough_evidence: bool = False
+
+    @field_validator(
+        "step_by_step_flow",
+        "rules_and_conditions",
+        "what_dev_should_confirm",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_str_to_list(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        if isinstance(v, str):
+            lines = [ln.strip(" -*\t") for ln in v.splitlines() if ln.strip(" -*\t")]
+            return lines if lines else ([v.strip()] if v.strip() else [])
+        if isinstance(v, list):
+            return [str(item) for item in v if item is not None and str(item).strip()]
+        return [str(v)]
 
 
 class FinalQAAnswer(BaseModel):

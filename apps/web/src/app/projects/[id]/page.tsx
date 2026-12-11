@@ -2,8 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useParams, useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   ListChecks,
   MessageSquare,
   Plug,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Users,
@@ -21,6 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ApiProblemError, apiRequest, type ProjectItem } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
 import { formatMiddleTruncate, shortSha } from "@/lib/utils";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -123,7 +125,11 @@ function EvidenceChips({ projectId, items }: { projectId: string; items: Evidenc
 
 export default function ProjectBriefPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
   const projectId = params.id;
+  const canModify = user?.role !== "viewer";
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["project-brief", projectId],
@@ -135,6 +141,16 @@ export default function ProjectBriefPage() {
     queryKey: ["project-detail-notice", projectId],
     queryFn: () => apiRequest<ProjectItem>(`/projects/${projectId}`),
     enabled: Boolean(projectId),
+  });
+
+  const resyncMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ id: string }>(`/projects/${projectId}/resync`, { method: "POST" }),
+    onSuccess: (run) => {
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      void queryClient.invalidateQueries({ queryKey: ["project-detail-notice", projectId] });
+      router.push(`/projects/${projectId}/ingestion?run=${run.id}&redirect=brief`);
+    },
   });
 
   const plainSummary = data?.brief.plain_summary;
@@ -182,6 +198,20 @@ export default function ProjectBriefPage() {
                 <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.75} />
                 Ask Q&A
               </Link>
+              {canModify ? (
+                <button
+                  type="button"
+                  disabled={resyncMutation.isPending}
+                  onClick={() => resyncMutation.mutate()}
+                  className="inline-flex min-h-[44px] lg:min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 rounded-control border border-border bg-surface px-4 text-[13px] font-medium text-text shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-[18px] w-[18px] ${resyncMutation.isPending ? "animate-spin" : ""}`}
+                    strokeWidth={1.75}
+                  />
+                  {resyncMutation.isPending ? "Re-syncing..." : "Re-sync"}
+                </button>
+              ) : null}
               <Link
                 href={`/projects/${projectId}/impact`}
                 className="inline-flex min-h-[44px] lg:min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 rounded-control border border-border bg-surface px-4 text-[13px] font-medium text-text shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle"
@@ -214,7 +244,7 @@ export default function ProjectBriefPage() {
                   <Panel className="border-accent/25 bg-accent-tint shadow-elev-2">
                     <PanelHeader
                       title="Functional Brief Overview"
-                      description="Plain-language executive summary of what this application does for business teams, backed by verified source lines."
+                      description="Verified overview of what this application does."
                       actions={<Badge tone="accent">Executive Brief</Badge>}
                     />
                     <div className="divide-y divide-border/70">

@@ -42,7 +42,7 @@ export default function ForgotPasswordPage() {
     <main className="flex min-h-[100dvh] items-center justify-center bg-bg px-4 py-10 sm:px-6">
       <div className="w-full max-w-md space-y-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-panel border border-border bg-surface text-accent shadow-elev-1">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-panel border border-border bg-surface text-accent shadow-elev-1">
             <Mail className="h-[18px] w-[18px]" strokeWidth={1.75} />
           </div>
           <div>

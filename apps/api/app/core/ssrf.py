@@ -79,8 +79,9 @@ def validate_llm_base_url(
     host = parsed.hostname.lower().rstrip(".")
     scheme = parsed.scheme.lower()
     is_localhost_host = host in _LOCALHOST_NAMES
+    is_docker_host = host == "host.docker.internal"
 
-    if is_localhost_host and settings.allow_local_llm:
+    if (is_localhost_host or is_docker_host) and settings.allow_local_llm:
         if scheme not in {"http", "https"}:
             raise SSRFError(
                 "Local LLM endpoints must use HTTP or HTTPS.",
@@ -100,14 +101,15 @@ def validate_llm_base_url(
                     addr_info = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
                 except socket.gaierror as exc:
                     raise SSRFError(f"Could not resolve hostname '{host}'.") from exc
-                for entry in addr_info:
-                    ip_str = str(entry[4][0]).split("%")[0]
-                    ip_obj = ipaddress.ip_address(ip_str)
-                    if not ip_obj.is_loopback:
-                        raise SSRFError(
-                            "Localhost alias resolved to a non-loopback address.",
-                            title="Unsafe Provider URL",
-                        ) from None
+                if is_localhost_host:
+                    for entry in addr_info:
+                        ip_str = str(entry[4][0]).split("%")[0]
+                        ip_obj = ipaddress.ip_address(ip_str)
+                        if not ip_obj.is_loopback:
+                            raise SSRFError(
+                                "Localhost alias resolved to a non-loopback address.",
+                                title="Unsafe Provider URL",
+                            ) from None
         return cleaned
 
     if scheme != "https":

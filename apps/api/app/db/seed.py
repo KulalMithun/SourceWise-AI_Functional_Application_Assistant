@@ -11,13 +11,48 @@ from app.db.session import dispose_db_engine, init_db_engine
 
 
 async def seed_database() -> None:
-    """Create initial org, demo users (Admin, User A, User B, Viewer), and projects."""
+    """Create initial production admin (from ADMIN_EMAIL/ADMIN_PASSWORD) and optional demo accounts."""
     settings = get_settings()
-    if not settings.allow_demo_accounts:
+    has_prod_admin = bool(settings.admin_email.strip() and settings.admin_password.strip())
+    if not has_prod_admin and not settings.allow_demo_accounts:
         return
     factory = init_db_engine(settings)
 
     async with factory() as db:
+        if has_prod_admin:
+            org_slug = settings.default_org_slug.strip() or "default"
+            prod_org = (
+                await db.execute(select(Organization).where(Organization.slug == org_slug))
+            ).scalar_one_or_none()
+            if prod_org is None:
+                prod_org = Organization(
+                    name=settings.default_org_name.strip() or "SourceWise",
+                    slug=org_slug,
+                )
+                db.add(prod_org)
+                await db.flush()
+
+            admin_email = settings.admin_email.strip().lower()
+            existing_admin = (
+                await db.execute(select(User).where(User.email == admin_email))
+            ).scalar_one_or_none()
+            if existing_admin is None:
+                db.add(
+                    User(
+                        organization_id=prod_org.id,
+                        email=admin_email,
+                        full_name=settings.admin_full_name.strip() or "Workspace Admin",
+                        password_hash=hash_password(settings.admin_password),
+                        role="admin",
+                        is_active=True,
+                    )
+                )
+                await db.flush()
+            await db.commit()
+
+        if not settings.allow_demo_accounts:
+            await dispose_db_engine()
+            return
         org = (
             await db.execute(select(Organization).where(Organization.slug == "northstar-demo"))
         ).scalar_one_or_none()

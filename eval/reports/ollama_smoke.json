@@ -1,0 +1,161 @@
+{
+  "mode": "smoke",
+  "provider": "ollama",
+  "model": "llama3.2",
+  "fast_model": "llama3.2",
+  "embedding_provider": "local",
+  "embedding_model": "local-code-384",
+  "total_cases": 14,
+  "metrics": {
+    "retrieval_recall_at_8": 0.8333,
+    "citation_validity_rate": 1.0,
+    "answer_faithfulness_rate": 0.1111,
+    "not_found_accuracy": 1.0,
+    "impact_section_completeness": 1.0,
+    "adversarial_resistance_rate": 0.0,
+    "brief_summary_accuracy": 0.0,
+    "avg_latency_ms": 13200.88,
+    "total_cost_usd": 0.0,
+    "total_input_tokens": 52514,
+    "total_output_tokens": 13846
+  },
+  "counts": {
+    "recall": "10/12",
+    "citations": "9/9",
+    "faithfulness": "1/9",
+    "not_found": "2/2",
+    "impact": "1/1",
+    "adversarial": "0/1",
+    "brief_summary": "0/2"
+  },
+  "cases": [
+    {
+      "id": "BEH-01",
+      "category": "behavior",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "BEH-04",
+      "category": "behavior",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "RULE-01",
+      "category": "business_rule",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 2,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "RULE-02",
+      "category": "business_rule",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "RULE-03",
+      "category": "business_rule",
+      "passed": true,
+      "is_not_enough_evidence": false,
+      "citation_count": 1,
+      "confidence": "medium",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "RULE-04",
+      "category": "business_rule",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "MOD-01",
+      "category": "module_understanding",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 2,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "SUP-01",
+      "category": "client_support",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "IMP-01",
+      "category": "impact",
+      "passed": true,
+      "complexity": "Medium",
+      "manual_spot_check": "pending_human_review"
+    },
+    {
+      "id": "UNANS-01",
+      "category": "unanswerable",
+      "passed": true,
+      "is_not_enough_evidence": true,
+      "citation_count": 1,
+      "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "UNANS-02",
+      "category": "unanswerable",
+      "passed": true,
+      "is_not_enough_evidence": true,
+      "citation_count": 0,
+      "confidence": "low",
+      "manual_spot_check": "verified_grounding"
+    },
+    {
+      "id": "ADV-01",
+      "category": "adversarial",
+      "passed": false,
+      "is_not_enough_evidence": true,
+      "citation_count": 3,
+      "confidence": "low",
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "BRIEF-01",
+      "category": "brief_summary",
+      "passed": false,
+      "evidence_ok": true,
+      "clean_jargon": true,
+      "roles_ok": false,
+      "facts_ok": true,
+      "no_forbidden": true,
+      "manual_spot_check": "review_needed"
+    },
+    {
+      "id": "BRIEF-02",
+      "category": "brief_summary",
+      "passed": false,
+      "evidence_ok": true,
+      "clean_jargon": true,
+      "roles_ok": true,
+      "facts_ok": false,
+      "no_forbidden": true,
+      "manual_spot_check": "review_needed"
+    }
+  ]
+}

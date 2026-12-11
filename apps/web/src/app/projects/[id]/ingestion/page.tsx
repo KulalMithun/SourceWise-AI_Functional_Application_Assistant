@@ -43,6 +43,16 @@ interface IngestionRunItem {
   stages: StageItem[];
 }
 
+interface ActivityLogEntry {
+  id: string;
+  time: string;
+  stage: string;
+  status: string;
+  detail: string;
+}
+
+const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
+
 function formatElapsed(startIso?: string | null, endIso?: string | null): string | null {
   if (!startIso) return null;
   const startMs = new Date(startIso).getTime();
@@ -50,6 +60,28 @@ function formatElapsed(startIso?: string | null, endIso?: string | null): string
   if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
   const sec = Math.max(0, Math.round((endMs - startMs) / 1000));
   return `${sec}s`;
+}
+
+function computeSmoothProgressPct(run: IngestionRunItem | null): number {
+  if (!run || !run.stages.length) return 0;
+  if (run.status === "completed") return 100;
+  const total = run.stages.length;
+  let score = 0;
+  for (const st of run.stages) {
+    if (st.status === "completed") {
+      score += 1;
+    } else if (st.status === "running") {
+      const m = st.detail_message?.match(/Enriching file (\d+)\/(\d+)/i);
+      if (m) {
+        const cur = Number(m[1]);
+        const tot = Math.max(1, Number(m[2]));
+        score += Math.min(0.95, Math.max(0.05, cur / tot));
+      } else {
+        score += 0.25;
+      }
+    }
+  }
+  return Math.min(99, Math.round((score / total) * 100));
 }
 
 export default function ProjectIngestionPage() {
@@ -62,22 +94,69 @@ export default function ProjectIngestionPage() {
 
   const [liveRun, setLiveRun] = useState<IngestionRunItem | null>(null);
   const [resyncTriggered, setResyncTriggered] = useState(false);
+  const [sseRetryTick, setSseRetryTick] = useState(0);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([]);
+
+  const requestedRunId = searchParams.get("run");
 
   const runsQuery = useQuery({
     queryKey: ["ingestions", projectId],
     queryFn: () => apiRequest<IngestionRunItem[]>(`/projects/${projectId}/ingestions`),
     refetchInterval: (query) => {
-      const first = query.state.data?.[0];
-      return first && ["queued", "running"].includes(first.status) ? 2000 : false;
+      const target =
+        (requestedRunId ? query.state.data?.find((r) => r.id === requestedRunId) : null) ||
+        query.state.data?.[0];
+      return target && !TERMINAL_STATUSES.has(target.status) ? 2000 : false;
     },
   });
 
   const shouldAutoRedirect = resyncTriggered || searchParams.get("redirect") === "brief";
-  const activeRunId = searchParams.get("run") || runsQuery.data?.[0]?.id || null;
-  const activeRun =
-    liveRun && liveRun.id === activeRunId
-      ? liveRun
-      : runsQuery.data?.find((r) => r.id === activeRunId) || null;
+  const activeRunId = requestedRunId || runsQuery.data?.[0]?.id || null;
+  const queriedRun = runsQuery.data?.find((r) => r.id === activeRunId) || null;
+  const activeRun = (() => {
+    if (!queriedRun) return liveRun && liveRun.id === activeRunId ? liveRun : null;
+    if (!liveRun || liveRun.id !== activeRunId) return queriedRun;
+    if (TERMINAL_STATUSES.has(queriedRun.status) && !TERMINAL_STATUSES.has(liveRun.status)) {
+      return queriedRun;
+    }
+    const qDone = queriedRun.stages.filter((s) => s.status === "completed").length;
+    const lDone = liveRun.stages.filter((s) => s.status === "completed").length;
+    return qDone > lDone ? queriedRun : liveRun;
+  })();
+
+  useEffect(() => {
+    setActivityLogs([]);
+  }, [activeRunId]);
+
+  useEffect(() => {
+    if (!activeRun) return;
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    setActivityLogs((prev) => {
+      const next = [...prev];
+      const seen = new Set(prev.map((e) => e.id));
+      for (const st of activeRun.stages) {
+        if (st.status === "pending") continue;
+        const detail = st.error_message || st.detail_message || st.status;
+        const entryId = `${st.stage_name}:${st.status}:${detail}`;
+        if (!seen.has(entryId)) {
+          seen.add(entryId);
+          next.push({
+            id: entryId,
+            time: nowTime,
+            stage: st.stage_name,
+            status: st.status,
+            detail,
+          });
+        }
+      }
+      return next.slice(-60);
+    });
+  }, [activeRun]);
 
   useEffect(() => {
     if (!shouldAutoRedirect || !activeRun || activeRun.status !== "completed") return;
@@ -89,10 +168,13 @@ export default function ProjectIngestionPage() {
     return () => window.clearTimeout(timer);
   }, [shouldAutoRedirect, activeRun, projectId, router, queryClient]);
 
+  const activeStatus = activeRun?.status;
+
   useEffect(() => {
     if (!activeRunId) return;
-    if (activeRun && ["completed", "failed", "cancelled"].includes(activeRun.status)) return;
+    if (activeStatus && TERMINAL_STATUSES.has(activeStatus)) return;
 
+    let retryTimer: number | undefined;
     const es = new EventSource(
       `${API_BASE_URL}/projects/${projectId}/ingestions/${activeRunId}/events`,
       { withCredentials: true }
@@ -102,7 +184,7 @@ export default function ProjectIngestionPage() {
         const parsed = JSON.parse(evt.data) as { type: string; run?: IngestionRunItem };
         if (parsed.run) {
           setLiveRun(parsed.run);
-          if (["completed", "failed", "cancelled"].includes(parsed.run.status)) {
+          if (TERMINAL_STATUSES.has(parsed.run.status)) {
             void queryClient.invalidateQueries({ queryKey: ["ingestions", projectId] });
             void queryClient.invalidateQueries({ queryKey: ["project-brief", projectId] });
             void queryClient.invalidateQueries({ queryKey: ["projects-nav"] });
@@ -115,9 +197,13 @@ export default function ProjectIngestionPage() {
     };
     es.onerror = () => {
       es.close();
+      retryTimer = window.setTimeout(() => setSseRetryTick((t) => t + 1), 4000);
     };
-    return () => es.close();
-  }, [activeRunId, projectId, activeRun, queryClient]);
+    return () => {
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      es.close();
+    };
+  }, [activeRunId, projectId, activeStatus, sseRetryTick, queryClient]);
 
   const cancelMutation = useMutation({
     mutationFn: (runId: string) =>
@@ -155,7 +241,7 @@ export default function ProjectIngestionPage() {
   const canModify = user?.role !== "viewer";
   const completedCount = activeRun?.stages.filter((s) => s.status === "completed").length || 0;
   const totalStages = activeRun?.stages.length || 9;
-  const pct = Math.round((completedCount / Math.max(1, totalStages)) * 100);
+  const pct = computeSmoothProgressPct(activeRun);
 
   return (
     <AppShell projectId={projectId}>
@@ -264,6 +350,36 @@ export default function ProjectIngestionPage() {
                   />
                 </div>
               </div>
+
+              {activityLogs.length > 0 ? (
+                <div className="space-y-1.5 rounded-panel border border-border bg-surface-subtle/50 p-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[12px] font-semibold text-text">Live pipeline logs</p>
+                    <span className="text-[11px] text-text-muted tabular-nums">
+                      {activityLogs.length} events
+                    </span>
+                  </div>
+                  <div className="max-h-44 overflow-y-auto rounded-control border border-border/60 bg-surface p-2 font-mono text-[11px] leading-relaxed text-text-secondary">
+                    {activityLogs.map((entry) => (
+                      <div key={entry.id} className="flex gap-2">
+                        <span className="shrink-0 text-text-muted">[{entry.time}]</span>
+                        <span className="shrink-0 font-semibold text-text">{entry.stage}</span>
+                        <span
+                          className={
+                            entry.status === "failed"
+                              ? "text-danger"
+                              : entry.status === "completed"
+                                ? "text-success"
+                                : "text-text-secondary"
+                          }
+                        >
+                          {entry.detail}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               {activeRun.stages.some(
                 (st) =>

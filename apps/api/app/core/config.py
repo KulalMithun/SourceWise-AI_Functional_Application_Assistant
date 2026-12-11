@@ -91,6 +91,12 @@ class Settings(BaseSettings):
     allow_demo_accounts: bool = False
     demo_readonly_email: str = "demo.pm@sourcewise.dev"
 
+    admin_email: str = ""
+    admin_password: str = ""
+    admin_full_name: str = "Workspace Admin"
+    default_org_name: str = "SourceWise"
+    default_org_slug: str = "default"
+
     email_provider: Literal["console", "smtp", "disabled"] = "console"
     email_from: str = "SourceWise <no-reply@sourcewise.local>"
     smtp_host: str = "localhost"

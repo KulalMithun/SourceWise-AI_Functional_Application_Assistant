@@ -3,11 +3,34 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Copy, Eye, EyeOff, Lock } from "lucide-react";
 import { ApiProblemError, apiRequest, type UserSummary } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Card";
+
+const DEMO_ACCOUNTS = [
+  {
+    role: "Admin",
+    email: "admin@sourcewise.dev",
+    password: "AdminPassw0rd!",
+  },
+  {
+    role: "Member A (Northstar ERP)",
+    email: "usera@sourcewise.dev",
+    password: "MemberAPass0rd!",
+  },
+  {
+    role: "Member B (Billing Portal)",
+    email: "userb@sourcewise.dev",
+    password: "MemberBPass0rd!",
+  },
+  {
+    role: "Read-Only Demo Viewer",
+    email: "demo.pm@sourcewise.dev",
+    password: "DemoReadOnly1!",
+  },
+] as const;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,6 +42,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resetSuccess, setResetSuccess] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [demoConfig, setDemoConfig] = useState<{
     demo_mode: boolean;
     demo_email?: string | null;
@@ -50,6 +74,18 @@ export default function LoginPage() {
     };
   }, []);
 
+  async function handleCopy(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1500);
+    } catch {
+      // Clipboard API unavailable
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!email.trim() || !password) {
@@ -80,7 +116,7 @@ export default function LoginPage() {
     <main className="flex min-h-[100dvh] items-center justify-center bg-bg px-4 py-10 sm:px-6">
       <div className="w-full max-w-md space-y-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-panel border border-border bg-surface text-accent shadow-elev-1">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-panel border border-border bg-surface text-accent shadow-elev-1">
             <Lock className="h-[18px] w-[18px]" strokeWidth={1.75} />
           </div>
           <div>
@@ -195,16 +231,70 @@ export default function LoginPage() {
           </form>
         </Panel>
 
-        {demoConfig?.demo_mode && demoConfig.demo_email && demoConfig.demo_password ? (
+        {demoConfig?.demo_mode ? (
           <Panel className="bg-surface-subtle/70 p-4 text-[12px] text-text-secondary">
-            <p className="font-semibold text-text">Seeded read-only demo account</p>
-            <p className="mt-1">
-              Email: <code className="font-mono text-text">{demoConfig.demo_email}</code> ·
-              Password: <code className="font-mono text-text">{demoConfig.demo_password}</code>
-            </p>
-            <p className="mt-1 text-text-muted">
-              Demo viewer has read-only access to the seeded Northstar ERP repository.
-            </p>
+            <p className="font-semibold text-text">Seeded demo accounts</p>
+            <div className="mt-2.5 space-y-2">
+              {DEMO_ACCOUNTS.map((acct) => {
+                const emailKey = `${acct.email}-email`;
+                const passKey = `${acct.email}-password`;
+                return (
+                  <div
+                    key={acct.email}
+                    className="rounded-control border border-border bg-surface p-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-text">{acct.role}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmail(acct.email);
+                          setPassword(acct.password);
+                          setErrorMsg(null);
+                        }}
+                        className="rounded-control border border-border bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-accent hover:bg-accent-wash"
+                      >
+                        Fill
+                      </button>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                      <div className="flex items-center gap-1">
+                        <code className="font-mono text-text">{acct.email}</code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(emailKey, acct.email)}
+                          aria-label={`Copy ${acct.role} email`}
+                          className="inline-flex h-6 items-center gap-1 rounded-control border border-border bg-surface-subtle px-1.5 text-[11px] text-text-secondary hover:text-text"
+                        >
+                          {copiedKey === emailKey ? (
+                            <Check className="h-3 w-3 text-success" strokeWidth={2} />
+                          ) : (
+                            <Copy className="h-3 w-3" strokeWidth={1.75} />
+                          )}
+                          <span>{copiedKey === emailKey ? "Copied" : "Copy"}</span>
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <code className="font-mono text-text">{acct.password}</code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(passKey, acct.password)}
+                          aria-label={`Copy ${acct.role} password`}
+                          className="inline-flex h-6 items-center gap-1 rounded-control border border-border bg-surface-subtle px-1.5 text-[11px] text-text-secondary hover:text-text"
+                        >
+                          {copiedKey === passKey ? (
+                            <Check className="h-3 w-3 text-success" strokeWidth={2} />
+                          ) : (
+                            <Copy className="h-3 w-3" strokeWidth={1.75} />
+                          )}
+                          <span>{copiedKey === passKey ? "Copied" : "Copy"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </Panel>
         ) : null}
       </div>

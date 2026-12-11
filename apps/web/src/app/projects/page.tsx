@@ -124,6 +124,8 @@ export default function ProjectsPage() {
 
   const canModify = user?.role !== "viewer";
   const projects = data?.items || [];
+  const latestProject = projects[0];
+  const nameTooShort = repoUrl.trim().length > 0 && name.trim().length <= 2;
 
   return (
     <AppShell>
@@ -137,10 +139,22 @@ export default function ProjectsPage() {
             </p>
           </div>
           {canModify ? (
-            <Button variant="primary" onClick={() => setWizardOpen((o) => !o)}>
-              <Plus className="h-4 w-4" strokeWidth={1.5} />
-              Connect repository
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {latestProject ? (
+                <Button
+                  variant="secondary"
+                  disabled={resyncMutation.isPending}
+                  onClick={() => resyncMutation.mutate(latestProject.id)}
+                >
+                  <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
+                  {resyncMutation.isPending ? "Re-syncing..." : "Re-sync"}
+                </Button>
+              ) : null}
+              <Button variant="primary" onClick={() => setWizardOpen((o) => !o)}>
+                <Plus className="h-4 w-4" strokeWidth={1.5} />
+                Connect repository
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -153,7 +167,11 @@ export default function ProjectsPage() {
               description="Validate read-only access before starting ingestion."
             />
             <div className="grid gap-6 p-4 lg:grid-cols-3">
-              <div className="space-y-3 lg:col-span-2">
+              <form
+                autoComplete="off"
+                onSubmit={(e) => e.preventDefault()}
+                className="space-y-3 lg:col-span-2"
+              >
                 {wizardError ? (
                   <div
                     role="alert"
@@ -213,12 +231,19 @@ export default function ProjectsPage() {
                     </label>
                     <input
                       id="wiz-name"
+                      name="project-display-name"
                       type="text"
+                      autoComplete="off"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Northstar ERP"
                       className="min-h-[44px] md:h-9 md:min-h-0 w-full rounded-control border border-border bg-surface px-3 text-[16px] md:text-[13px]"
                     />
+                    {nameTooShort ? (
+                      <p className="text-[12px] text-danger">
+                        Repository display name must be more than 2 characters.
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -262,7 +287,11 @@ export default function ProjectsPage() {
                     </label>
                     <input
                       id="wiz-branch"
+                      name="repo-branch-no-autofill"
                       type="text"
+                      autoComplete="off"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
                       placeholder="main"
@@ -276,7 +305,13 @@ export default function ProjectsPage() {
                     </label>
                     <input
                       id="wiz-token"
+                      name="repo-pat-no-autofill"
                       type="password"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      readOnly
+                      onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                       value={token}
                       onChange={(e) => {
                         setToken(e.target.value);
@@ -292,7 +327,7 @@ export default function ProjectsPage() {
                   <Button
                     variant="secondary"
                     className="w-full sm:w-auto"
-                    disabled={!repoUrl.trim() || validateMutation.isPending}
+                    disabled={!repoUrl.trim() || nameTooShort || validateMutation.isPending}
                     onClick={() => validateMutation.mutate()}
                   >
                     {validateMutation.isPending ? "Validating..." : "Validate connection"}
@@ -300,7 +335,7 @@ export default function ProjectsPage() {
                   <Button
                     variant="primary"
                     className="w-full sm:w-auto"
-                    disabled={!validated || !name.trim() || createMutation.isPending}
+                    disabled={!validated || name.trim().length <= 2 || createMutation.isPending}
                     onClick={() => createMutation.mutate()}
                   >
                     {createMutation.isPending
@@ -315,7 +350,7 @@ export default function ProjectsPage() {
                     Cancel
                   </Button>
                 </div>
-              </div>
+              </form>
 
               <div className="rounded-panel border border-border bg-surface-subtle p-4 text-[12px] text-text-secondary space-y-2">
                 <div className="flex items-center gap-1.5 font-semibold text-text">

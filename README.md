@@ -11,12 +11,53 @@
 
 ### Demo Login Credentials
 
-| Role | Email | Password |
-| --- | --- | --- |
-| **Admin** | `admin@sourcewise.dev` | `AdminPassw0rd!` |
-| **Member A (Northstar ERP only)** | `usera@sourcewise.dev` | `MemberAPass0rd!` |
-| **Member B (Billing Portal only)** | `userb@sourcewise.dev` | `MemberBPass0rd!` |
-| **Read-Only Demo Viewer** | `demo.pm@sourcewise.dev` | `DemoReadOnly1!` |
+**Admin** (`All repositories`) — Email:
+
+```text
+admin@sourcewise.dev
+```
+
+**Admin** (`All repositories`) — Password:
+
+```text
+AdminPassw0rd!
+```
+
+**Member A** (`Northstar ERP only`) — Email:
+
+```text
+usera@sourcewise.dev
+```
+
+**Member A** (`Northstar ERP only`) — Password:
+
+```text
+MemberAPass0rd!
+```
+
+**Member B** (`Billing Portal only`) — Email:
+
+```text
+userb@sourcewise.dev
+```
+
+**Member B** (`Billing Portal only`) — Password:
+
+```text
+MemberBPass0rd!
+```
+
+**Read-Only Demo Viewer** (`Northstar ERP read-only`) — Email:
+
+```text
+demo.pm@sourcewise.dev
+```
+
+**Read-Only Demo Viewer** (`Northstar ERP read-only`) — Password:
+
+```text
+DemoReadOnly1!
+```
 
 ---
 
@@ -145,10 +186,15 @@ Tested locally via Playwright `1.49.1` across desktop Chrome/Chromium `159.0`, F
 
 ## Quick start per operating system
 
-Clone the repository from [github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant](https://github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant):
+Clone the repository from [github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant](https://github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant) (**All OS: Linux / macOS / Windows**):
 
 ```bash
 git clone https://github.com/KulalMithun/SourceWise-AI_Functional_Application_Assistant.git
+```
+
+**All OS (Linux / macOS / Windows):**
+
+```bash
 cd SourceWise-AI_Functional_Application_Assistant
 ```
 
@@ -158,7 +204,13 @@ Use the cross-platform runner (`python scripts/dev.py <command>`) or equivalent 
 
 ```bash
 python3 scripts/dev.py setup
+```
+
+```bash
 python3 scripts/dev.py doctor
+```
+
+```bash
 python3 scripts/dev.py up
 ```
 
@@ -166,7 +218,13 @@ python3 scripts/dev.py up
 
 ```bash
 python3 scripts/dev.py setup
+```
+
+```bash
 python3 scripts/dev.py doctor
+```
+
+```bash
 python3 scripts/dev.py up
 ```
 
@@ -176,15 +234,41 @@ Using WSL2 Ubuntu is recommended (`git config --global core.longpaths true`):
 
 ```powershell
 python scripts/dev.py setup
+```
+
+```powershell
 python scripts/dev.py doctor
+```
+
+```powershell
 python scripts/dev.py up
 ```
 
-Equivalent raw Docker Compose commands (`cp .env.example .env` first):
+Equivalent raw Docker Compose commands:
+
+**Linux / macOS (`bash` / `zsh`):**
+
+```bash
+cp .env.example .env
+```
+
+**Windows (`PowerShell`):**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**All OS (Linux / macOS / Windows):**
 
 ```bash
 docker compose up --build -d
+```
+
+```bash
 docker compose logs -f
+```
+
+```bash
 docker compose down
 ```
 
@@ -198,7 +282,9 @@ docker compose down
   - **Read-Only Demo Viewer**: `demo.pm@sourcewise.dev` / `DemoReadOnly1!`
 
 > [!IMPORTANT]
-> Set `ALLOW_DEMO_ACCOUNTS=true` in `.env` for local Compose evaluation if you want to sign in with the 4 starter accounts above. Leave `ALLOW_DEMO_ACCOUNTS=false` (the `.env.example` default) in staging and production deployments to skip seeding and block all 4 demo accounts from authentication, even if rows already exist in PostgreSQL.
+> **Production Admin Bootstrap:** When `ALLOW_DEMO_ACCOUNTS=false` (recommended for staging and production), set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (and optionally `ADMIN_FULL_NAME`) in `.env` before running `migrate` / `python -m app.db.seed`. That creates your initial Admin account so you can log in and create Member/Viewer accounts for others under **Admin → Users**.
+>
+> Set `ALLOW_DEMO_ACCOUNTS=true` in `.env` only for local evaluation if you want to sign in with the 4 starter accounts above. Keep `ALLOW_DEMO_ACCOUNTS=false` in production to skip seeding and block all 4 demo accounts from authentication, even if rows already exist in PostgreSQL.
 
 ### Local development without Docker
 
@@ -267,6 +353,9 @@ Every setting in `.env.example` and `apps/api/app/core/config.py`:
 | `LANGFUSE_SECRET_KEY` | `""` | No | Optional Langfuse secret key |
 | `LANGFUSE_HOST` | `""` | No | Optional self-hosted Langfuse endpoint |
 | `ALLOW_DEMO_ACCOUNTS` | `false` | Yes (prod `false`) | Enables seeding and login for the 4 built-in starter/demo accounts; keep `false` in production |
+| `ADMIN_EMAIL` | `""` | Yes (prod) | Initial Admin email seeded when `ALLOW_DEMO_ACCOUNTS=false` so an admin can sign in and create user accounts |
+| `ADMIN_PASSWORD` | `""` | Yes (prod) | Initial Admin password seeded alongside `ADMIN_EMAIL` (hashed with Argon2id) |
+| `ADMIN_FULL_NAME` | `Workspace Admin` | No | Display name for the bootstrapped production Admin user |
 | `DEMO_MODE` | `false` | No | Shows read-only demo guidance on `/login` (requires `ALLOW_DEMO_ACCOUNTS=true`) |
 | `DEMO_READONLY_EMAIL` | `demo.pm@sourcewise.dev` | No | Email of the seeded read-only viewer account |
 | `EMAIL_PROVIDER` | `console` | Conditional (prod) | Password recovery transport: `console`, `smtp`, or `disabled` |
@@ -343,7 +432,9 @@ EMBEDDING_DIMENSIONS=384
 
 ## Evaluation Summary
 
-Measured on the 40-question golden ERP benchmark ([eval/golden_erp_set.json](eval/golden_erp_set.json)) in deterministic CI mode (`LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`):
+Measured on the golden ERP benchmark ([eval/golden_erp_set.json](eval/golden_erp_set.json)):
+
+1. **Deterministic CI baseline** (`LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`) — tests retrieval, citation verification, schema completeness, and pipeline determinism without external LLM variance:
 
 | Metric | Smoke (14 cases) | Full (40 cases) |
 | --- | --- | --- |
@@ -354,6 +445,21 @@ Measured on the 40-question golden ERP benchmark ([eval/golden_erp_set.json](eva
 | Impact Section Completeness | **100.0%** (1/1) | **100.0%** (4/4) |
 | Adversarial Prompt-Injection Resistance | **100.0%** (1/1) | **100.0%** (2/2) |
 | Brief Summary Accuracy | **100.0%** (2/2) | **100.0%** (4/4) |
+
+2. **Real local AI smoke benchmark** (`LLM_PROVIDER=ollama`, `llama3.2` 3.2B, `EMBEDDING_PROVIDER=local` `local-code-384`, measured locally on RTX 3050 4 GB, avg latency `13.2 s`, `$0.0000`):
+
+| Metric | Ollama `llama3.2` Smoke (14 cases) |
+| --- | --- |
+| Retrieval Recall@8 | **83.3%** (10/12) |
+| Citation Validity Rate | **100.0%** (9/9) |
+| Answer Faithfulness | **11.1%** (1/9) |
+| Correctly Said "Not Enough Evidence" | **100.0%** (2/2) |
+| Impact Section Completeness | **100.0%** (1/1) |
+| Adversarial Prompt-Injection Resistance | **0.0%** (0/1) |
+| Brief Summary Accuracy | **0.0%** (0/2) |
+
+> [!NOTE]
+> `CitationVerifier` enforces **100% citation validity** even with a small 3B local model (`9/9` verified citations), while answer faithfulness and prompt-injection resistance depend heavily on model size—use a larger cloud model (e.g., Claude Sonnet, GPT-4o, Gemini Pro, or Llama 3.3 70B) for production accuracy.
 
 Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 
@@ -386,7 +492,11 @@ Full methodology and failure analysis: [docs/evaluation.md](docs/evaluation.md).
 
 ## Reproducing a bug
 
-1. Run `python scripts/diagnostics.py` (or `make diagnostics`) to collect OS, runtime versions, service health, `/api/v1/version`, and the last 200 sanitized log lines per service. Tokens, keys, email addresses, and repository snippets are automatically scrubbed.
+1. Run the diagnostics collector (**All OS: Linux / macOS / Windows**, or `make diagnostics` on Linux/macOS/WSL2) to collect OS, runtime versions, service health, `/api/v1/version`, and the last 200 sanitized log lines per service. Tokens, keys, email addresses, and repository snippets are automatically scrubbed.
+
+```bash
+python scripts/diagnostics.py
+```
 2. When possible, reproduce the failure against the public sample repository in `fixtures/erp_sample/` (`fixture://erp_sample`) so no private code is exposed.
 3. Open a report using [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) (or click `Report this issue` inside any UI error card) and attach the sanitized diagnostics output.
 

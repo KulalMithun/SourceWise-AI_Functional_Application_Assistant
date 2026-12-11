@@ -7,17 +7,18 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Any, Literal, Protocol, TypeVar, get_args, get_origin
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
-from app.db.models import LLMUsage
+from app.db.models import LLMUsage, Project
 from app.llm.presets import resolve_model_capability
 from app.llm.rate_limit import RateLimitWaitCallback
 
@@ -25,6 +26,28 @@ logger = get_logger(__name__)
 
 ModelTier = Literal["fast", "strong"]
 TModel = TypeVar("TModel", bound=BaseModel)
+
+
+class LLMRateLimitError(AppError):
+    """Raised when an LLM provider remains rate-limited after retries."""
+
+    def __init__(self, detail: str = "Provider Rate Limit Exceeded") -> None:
+        super().__init__(
+            status_code=503,
+            title="AI Provider Rate Limited",
+            detail=detail,
+        )
+
+
+class LLMEmptyResponseError(AppError):
+    """Raised when an LLM provider returns an empty or whitespace-only response."""
+
+    def __init__(self, detail: str = "AI provider returned an empty response.") -> None:
+        super().__init__(
+            status_code=502,
+            title="AI Provider Empty Response",
+            detail=detail,
+        )
 
 
 @dataclass(frozen=True)
@@ -244,36 +267,182 @@ async def record_llm_usage(
     prompt_version: str,
     result: LLMResult,
 ) -> None:
-    """Persist token usage and cost telemetry."""
-    db.add(
-        LLMUsage(
-            organization_id=organization_id,
-            project_id=project_id,
-            user_id=user_id,
-            operation=operation,
-            provider=result.provider,
-            model=result.model,
-            prompt_version=prompt_version,
-            input_tokens=result.input_tokens,
-            output_tokens=result.output_tokens,
-            estimated_cost_usd=result.estimated_cost_usd,
-            cache_hit=result.cache_hit,
-        )
+    """Persist token usage in an isolated session/savepoint so FK errors never crash ingestion."""
+    usage_row = LLMUsage(
+        organization_id=organization_id,
+        project_id=project_id,
+        user_id=user_id,
+        operation=operation,
+        provider=result.provider,
+        model=result.model,
+        prompt_version=prompt_version,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+        estimated_cost_usd=result.estimated_cost_usd,
+        cache_hit=result.cache_hit,
     )
-    await db.flush()
+
+    async def _write_with_project_check(target_db: AsyncSession) -> bool:
+        if project_id is not None:
+            exists = (
+                await target_db.execute(select(1).where(Project.id == project_id))
+            ).scalar_one_or_none()
+            if exists is None:
+                logger.warning(
+                    "llm_usage_skipped_missing_project",
+                    project_id=str(project_id),
+                    operation=operation,
+                    provider=result.provider,
+                    model=result.model,
+                    input_tokens=result.input_tokens,
+                    output_tokens=result.output_tokens,
+                )
+                return False
+        target_db.add(usage_row)
+        await target_db.flush()
+        return True
+
+    # Use an isolated session for PostgreSQL so any FK/IntegrityError never rolls back the caller's tx.
+    # For in-memory SQLite test sessions, use a SAVEPOINT (begin_nested) on the test session.
+    is_postgres = bool(db.bind and db.bind.dialect.name == "postgresql")
+    if is_postgres:
+        from app.db.session import get_session_factory
+
+        factory = get_session_factory()
+        async with factory() as usage_db:
+            try:
+                wrote = await _write_with_project_check(usage_db)
+                if wrote:
+                    await usage_db.commit()
+            except IntegrityError as exc:
+                await usage_db.rollback()
+                logger.warning(
+                    "llm_usage_integrity_error_skipped",
+                    project_id=str(project_id) if project_id else None,
+                    operation=operation,
+                    error=str(exc)[:200],
+                )
+            finally:
+                await usage_db.close()
+        return
+
+    try:
+        async with db.begin_nested():
+            await _write_with_project_check(db)
+    except IntegrityError as exc:
+        logger.warning(
+            "llm_usage_integrity_error_skipped",
+            project_id=str(project_id) if project_id else None,
+            operation=operation,
+            error=str(exc)[:200],
+        )
 
 
-def _extract_json_block(raw: str) -> str:
+def _strip_markdown_fences(raw: str) -> str:
+    """Remove leading/trailing markdown code fences even when closing fence is truncated."""
     stripped = raw.strip()
     if stripped.startswith("```"):
         lines = stripped.splitlines()
-        if len(lines) >= 3:
-            stripped = "\n".join(lines[1:-1]).strip()
+        if lines and lines[0].lstrip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        stripped = "\n".join(lines).strip()
+    return stripped
+
+
+def _extract_json_block(raw: str) -> str:
+    stripped = _strip_markdown_fences(raw)
     start = stripped.find("{")
     end = stripped.rfind("}")
     if start != -1 and end != -1 and end >= start:
         return stripped[start : end + 1]
+    if start != -1:
+        return stripped[start:]
     return stripped
+
+
+def repair_json_text(raw: str) -> str:
+    """Attempt to repair truncated or slightly malformed JSON (trailing commas, open brackets)."""
+    text = _extract_json_block(raw).strip()
+    if not text:
+        return "{}"
+
+    out: list[str] = []
+    stack: list[str] = []
+    in_string = False
+    escape = False
+    i = 0
+    n = len(text)
+
+    while i < n:
+        ch = text[i]
+        if in_string:
+            if escape:
+                out.append(ch)
+                escape = False
+            elif ch == "\\":
+                out.append(ch)
+                escape = True
+            elif ch == '"':
+                out.append(ch)
+                in_string = False
+            elif ch in "\r\n":
+                out.append("\\n")
+            else:
+                out.append(ch)
+        else:
+            if ch == '"':
+                out.append(ch)
+                in_string = True
+            elif ch in "{[":
+                out.append(ch)
+                stack.append(ch)
+            elif ch in "}]":
+                # Drop trailing comma right before closing bracket
+                while out and out[-1] in " \t\r\n":
+                    out.pop()
+                if out and out[-1] == ",":
+                    out.pop()
+                expected = "{" if ch == "}" else "["
+                if stack and stack[-1] == expected:
+                    stack.pop()
+                    out.append(ch)
+            else:
+                out.append(ch)
+        i += 1
+
+    if in_string:
+        if escape and out:
+            out.pop()
+        out.append('"')
+
+    repaired = "".join(out).rstrip()
+
+    # If truncated right after a colon or comma, trim dangling incomplete key/colon
+    while repaired and repaired[-1] in ",:":
+        if repaired[-1] == ":":
+            # Drop the incomplete `"key":` pair back to the previous `,` or `{`
+            last_sep = max(repaired.rfind(","), repaired.rfind("{"))
+            if last_sep != -1:
+                repaired = repaired[: last_sep + 1].rstrip()
+                continue
+        repaired = repaired[:-1].rstrip()
+
+    # If inside an object and the last token is a bare key without `: value`, drop it
+    if stack and stack[-1] == "{" and repaired.endswith('"'):
+        # Check if there is a `,` or `{` before this trailing string without a `:` after it
+        last_comma = repaired.rfind(",")
+        last_brace = repaired.rfind("{")
+        last_colon = repaired.rfind(":")
+        boundary = max(last_comma, last_brace)
+        if boundary > last_colon:
+            repaired = repaired[:boundary].rstrip() if repaired[boundary] == "," else repaired[: boundary + 1]
+
+    for opener in reversed(stack):
+        repaired += "}" if opener == "{" else "]"
+
+    return repaired
 
 
 async def _invoke_complete(
@@ -303,6 +472,62 @@ async def _invoke_complete(
     return await provider.complete(**kwargs)
 
 
+def _example_value_for_annotation(annotation: Any, field_name: str, depth: int = 0) -> Any:
+    """Build a concrete literal example value from a Pydantic field annotation (never JSON Schema)."""
+    if depth > 4:
+        return "..."
+    origin = get_origin(annotation)
+    if origin is Literal:
+        args = get_args(annotation)
+        return args[0] if args else "value"
+    if origin in (list, tuple, set):
+        args = get_args(annotation)
+        inner = args[0] if args else str
+        return [_example_value_for_annotation(inner, field_name, depth + 1)]
+    if origin is dict:
+        return {"key": "value"}
+    # Handle Union / Optional (e.g. str | None)
+    args = get_args(annotation)
+    if args:
+        non_none = [a for a in args if a is not type(None)]
+        if non_none:
+            return _example_value_for_annotation(non_none[0], field_name, depth + 1)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return _build_literal_example_dict(annotation, depth + 1)
+    if annotation is bool:
+        return True
+    if annotation is int:
+        return 1
+    if annotation is float:
+        return 0.9
+    return f"<{field_name}>"
+
+
+def _build_literal_example_dict(schema: type[BaseModel], depth: int = 0) -> dict[str, Any]:
+    example: dict[str, Any] = {}
+    for name, field_info in schema.model_fields.items():
+        example[name] = _example_value_for_annotation(field_info.annotation, name, depth)
+    return example
+
+
+def build_literal_json_example(schema: type[BaseModel]) -> str:
+    """Return a concrete JSON example string instead of a raw JSON Schema definition."""
+    return json.dumps(_build_literal_example_dict(schema), indent=2)
+
+
+def _is_json_schema_echo(raw_json: str) -> bool:
+    """Detect when a small model echoes a JSON Schema ($defs / type: object) instead of data."""
+    try:
+        parsed = json.loads(raw_json)
+    except Exception:
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    if "$defs" in parsed or "$schema" in parsed:
+        return True
+    return parsed.get("type") == "object" and "properties" in parsed
+
+
 async def complete_structured_with_repair(
     provider: LLMProvider,
     *,
@@ -311,49 +536,128 @@ async def complete_structured_with_repair(
     schema: type[TModel],
     tier: ModelTier = "fast",
     max_tokens: int = 2200,
+    fallback_provider: LLMProvider | None = None,
     on_rate_limit_wait: RateLimitWaitCallback | None = None,
 ) -> tuple[TModel, LLMResult]:
-    """Invoke LLM and validate Pydantic JSON output, repairing once + retrying with backoff."""
-    model_id = active_model_for_provider(provider, tier)
-    overrides = getattr(provider, "capability_overrides", None)
-    cap = resolve_model_capability(model_id, overrides)
+    """Invoke LLM and validate Pydantic JSON output, repairing truncated JSON and falling back if needed."""
+    effective_fallback = fallback_provider
+    if effective_fallback is None and isinstance(provider, FallbackLLMProvider):
+        effective_fallback = provider._fallback
 
-    schema_hint = json.dumps(schema.model_json_schema(), indent=2)
-    full_user = f"{user_prompt}\n\nRespond strictly with JSON matching this schema:\n{schema_hint}"
+    strict_suffix = (
+        "You are a strict JSON generator. Do not output JSON schema definitions "
+        "($defs, properties, or type: object). "
+        "Return ONLY valid JSON. Do not include markdown formatting, explanations, or backticks."
+    )
+    example_json = build_literal_json_example(schema)
 
-    last_error: Exception | None = None
-    for attempt in range(2):
-        res = await _invoke_complete(
-            provider,
-            system_prompt=system_prompt,
-            user_prompt=full_user,
-            tier=tier,
-            temperature=0.0,
-            max_tokens=max_tokens,
-            json_mode=cap.supports_json_mode,
-            on_rate_limit_wait=on_rate_limit_wait,
+    async def _attempt_on_provider(
+        target_provider: LLMProvider,
+        *,
+        target_tier: ModelTier,
+    ) -> tuple[TModel, LLMResult] | Exception:
+        model_id = active_model_for_provider(target_provider, target_tier)
+        overrides = getattr(target_provider, "capability_overrides", None)
+        cap = resolve_model_capability(model_id, overrides)
+        prompt_text = (
+            f"{user_prompt}\n\n{strict_suffix}\n"
+            f"Output a JSON object matching this exact structure, filling in real values:\n"
+            f"{example_json}"
         )
-        candidate_json = _extract_json_block(res.text)
-        try:
-            parsed = schema.model_validate_json(candidate_json)
-            return parsed, res
-        except (ValidationError, ValueError) as exc:
-            last_error = exc
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                res = await _invoke_complete(
+                    target_provider,
+                    system_prompt=system_prompt,
+                    user_prompt=prompt_text,
+                    tier=target_tier,
+                    temperature=0.0,
+                    max_tokens=max_tokens,
+                    json_mode=cap.supports_json_mode,
+                    on_rate_limit_wait=on_rate_limit_wait,
+                )
+                if not res.text or not res.text.strip():
+                    raise LLMEmptyResponseError(
+                        f"Provider '{target_provider.provider_name}' ({model_id}) returned an empty response."
+                    )
+            except (LLMRateLimitError, LLMEmptyResponseError) as exc:
+                last_exc = exc
+                logger.warning(
+                    "llm_structured_retryable_failure",
+                    attempt=attempt + 1,
+                    model=model_id,
+                    error=str(exc)[:200],
+                )
+                if attempt == 0:
+                    await asyncio.sleep(1.0 * (2**attempt))
+                    continue
+                break
+
+            candidate_json = _extract_json_block(res.text)
+            schema_echo = False
+            for payload_text in (candidate_json, repair_json_text(res.text)):
+                if _is_json_schema_echo(payload_text):
+                    schema_echo = True
+                    last_exc = ValueError(
+                        "Model returned a JSON Schema definition ($defs / type: object) instead of data."
+                    )
+                    break
+                try:
+                    parsed = schema.model_validate_json(payload_text)
+                    return parsed, res
+                except (ValidationError, ValueError) as exc:
+                    last_exc = exc
+
             logger.warning(
-                "llm_structured_repair_attempt", attempt=attempt + 1, error=str(exc)[:200]
+                "llm_structured_repair_attempt",
+                attempt=attempt + 1,
+                model=model_id,
+                schema_echo=schema_echo,
+                error=str(last_exc)[:200],
             )
             if attempt == 0:
-                await asyncio.sleep(0.25)
-                full_user = (
-                    f"Your previous response failed JSON schema validation:\n{exc}\n\n"
-                    f"Previous output:\n{res.text[:2000]}\n\n"
-                    f"Return ONLY valid JSON matching:\n{schema_hint}"
-                )
+                await asyncio.sleep(0.5)
+                if schema_echo:
+                    prompt_text = (
+                        "You returned a JSON Schema definition ($defs / type: object) instead of actual data. "
+                        "Do NOT output schema metadata.\n"
+                        f"{strict_suffix}\n"
+                        f"Fill in concrete values matching this exact JSON example:\n{example_json}\n\n"
+                        f"Original task:\n{user_prompt[:3000]}"
+                    )
+                else:
+                    prompt_text = (
+                        f"Your previous response failed validation:\n{last_exc}\n\n"
+                        f"Previous output:\n{res.text[:2000]}\n\n"
+                        f"{strict_suffix}\nOutput a JSON object matching this exact example:\n{example_json}"
+                    )
+        assert last_exc is not None
+        return last_exc
+
+    primary_outcome = await _attempt_on_provider(provider, target_tier=tier)
+    if not isinstance(primary_outcome, Exception):
+        return primary_outcome
+
+    if effective_fallback is not None:
+        logger.warning(
+            "llm_structured_switching_to_fallback_model",
+            primary=provider.provider_name,
+            fallback=effective_fallback.provider_name,
+            error=str(primary_outcome)[:200],
+        )
+        fallback_outcome = await _attempt_on_provider(effective_fallback, target_tier="strong")
+        if not isinstance(fallback_outcome, Exception):
+            return fallback_outcome
+        primary_outcome = fallback_outcome
+
+    if isinstance(primary_outcome, (LLMRateLimitError, LLMEmptyResponseError)):
+        raise primary_outcome
 
     raise AppError(
         status_code=502,
         title="Structured Output Failed",
-        detail=f"AI output could not be validated after repair attempt: {last_error}",
+        detail=f"AI output could not be validated after repair attempt: {primary_outcome}",
     )
 
 

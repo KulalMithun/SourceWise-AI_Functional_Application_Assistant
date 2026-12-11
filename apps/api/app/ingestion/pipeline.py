@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from redis.asyncio import Redis
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -127,10 +127,31 @@ class ExtractedKnowledgeDTO(BaseModel):
     line_end: int = Field(ge=1)
     snippet: str = Field(min_length=1)
 
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _coerce_confidence(cls, v: Any) -> str:
+        if isinstance(v, (int, float)):
+            score = float(v) / 100.0 if v > 1 else float(v)
+            if score >= 0.8:
+                return "high"
+            if score >= 0.5:
+                return "medium"
+            return "low"
+        if v is None or not str(v).strip():
+            return "medium"
+        return str(v).strip().lower()
+
 
 class FileEnrichmentSchema(BaseModel):
-    file_summary: str
+    file_summary: str = "Summary unavailable"
     items: list[ExtractedKnowledgeDTO] = Field(default_factory=list)
+
+    @field_validator("file_summary", mode="before")
+    @classmethod
+    def _default_empty_summary(cls, v: Any) -> str:
+        if v is None or not str(v).strip():
+            return "Summary unavailable"
+        return str(v).strip()
 
 
 class ProjectBriefSchema(BaseModel):
@@ -503,10 +524,18 @@ async def run_ingestion_pipeline(
                 )
 
         async def _stage_graph() -> None:
-            edge_count = await build_project_graph(
+            graph_result = await build_project_graph(
                 db, project_id=project.id, parsed_files=parsed_pairs
             )
-            stages["build_graph"].detail_message = f"Constructed {edge_count} dependency edges."
+            if graph_result.skipped > 0:
+                stages["build_graph"].detail_message = (
+                    f"Constructed {graph_result.inserted} dependency edges "
+                    f"(skipped {graph_result.skipped} edges due to missing source files)."
+                )
+            else:
+                stages["build_graph"].detail_message = (
+                    f"Constructed {graph_result.inserted} dependency edges."
+                )
 
         await execute_stage("build_graph", _stage_graph)
 
@@ -739,8 +768,17 @@ async def run_ingestion_pipeline(
                     )
 
             # File-level LLM enrichment (content-hash cache respected when sf.summary cached)
-            for sf in src_files:
+            total_files = len(src_files)
+            for file_idx, sf in enumerate(src_files, start=1):
                 await _check_not_cancelled(db, run.id)
+                stages["llm_enrichment"].detail_message = (
+                    f"Enriching file {file_idx}/{total_files}: {sf.path}"
+                )
+                run.heartbeat_at = datetime.now(UTC)
+                if db.bind and db.bind.dialect.name == "postgresql":
+                    await db.commit()
+                else:
+                    await db.flush()
                 if sf.summary is not None and sf.path in cached_items_by_file:
                     for old_ki, old_ev in cached_items_by_file.get(sf.path, []):
                         item_mod = (

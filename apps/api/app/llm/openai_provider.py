@@ -29,6 +29,8 @@ from app.core.ssrf import (
 )
 from app.llm.base import (
     CircuitBreaker,
+    LLMEmptyResponseError,
+    LLMRateLimitError,
     LLMResult,
     LLMToolCall,
     ModelTier,
@@ -132,12 +134,15 @@ class OpenAICompatibleProvider:
                 detail=f"An API key or base URL is required for provider '{provider_name}'.",
             )
 
+        request_timeout = 180.0 if is_local_ollama else 60.0
         self._owns_http_client = http_client is None
-        self._http_client = http_client or build_ssrf_safe_async_http_client(timeout_seconds=60.0)
+        self._http_client = http_client or build_ssrf_safe_async_http_client(
+            timeout_seconds=request_timeout
+        )
         self._client = AsyncOpenAI(
             api_key=resolved_key or ("ollama" if is_local_ollama else "custom"),
             base_url=resolved_base or None,
-            timeout=60.0,
+            timeout=request_timeout,
             max_retries=0,
             http_client=self._http_client,
         )
@@ -193,14 +198,15 @@ class OpenAICompatibleProvider:
         t_start = time.monotonic()
 
         for attempt in range(max_attempts):
-            await self._bucket.acquire(
-                provider=self.provider_name,
-                model=model,
-                estimated_tokens=est_tokens,
-                rpm_limit=rpm_cap,
-                tpm_limit=tpm_cap,
-                on_wait=on_rate_limit_wait,
-            )
+            if self.provider_name != "ollama":
+                await self._bucket.acquire(
+                    provider=self.provider_name,
+                    model=model,
+                    estimated_tokens=est_tokens,
+                    rpm_limit=rpm_cap,
+                    tpm_limit=tpm_cap,
+                    on_wait=on_rate_limit_wait,
+                )
             kwargs: dict[str, Any] = {
                 "model": model,
                 "temperature": temperature,
@@ -229,6 +235,23 @@ class OpenAICompatibleProvider:
                                 arguments_json=str(getattr(fn, "arguments", "{}")),
                             )
                         )
+                if not content.strip() and not parsed_tools:
+                    if attempt < max_attempts - 1:
+                        wait_sec = min(16.0, 1.0 * (2**attempt))
+                        logger.warning(
+                            "openai_compatible_empty_response_retry",
+                            provider=self.provider_name,
+                            model=model,
+                            attempt=attempt + 1,
+                            wait_seconds=wait_sec,
+                        )
+                        await asyncio.sleep(wait_sec)
+                        continue
+                    self._breaker.record_failure()
+                    raise LLMEmptyResponseError(
+                        f"Failed after {max_attempts} attempts: Provider '{self.provider_name}' "
+                        f"({model}) returned an empty response."
+                    )
                 usage = getattr(resp, "usage", None)
                 in_tok = int(getattr(usage, "prompt_tokens", 0) or 0)
                 out_tok = int(getattr(usage, "completion_tokens", 0) or 0)
@@ -270,7 +293,7 @@ class OpenAICompatibleProvider:
                         f"Provider '{self.provider_name}' rejected the request."
                     ),
                 ) from exc
-            except SSRFError:
+            except (SSRFError, LLMEmptyResponseError):
                 raise
             except (RateLimitError, APIConnectionError, APITimeoutError) as exc:
                 headers = self._headers_from_exc(exc) if isinstance(exc, APIStatusError) else {}
@@ -285,12 +308,13 @@ class OpenAICompatibleProvider:
                 )
                 if attempt >= max_attempts - 1:
                     self._breaker.record_failure()
-                    raise AppError(
-                        status_code=503,
-                        title="AI Provider Rate Limited",
-                        detail=f"Provider '{self.provider_name}' remained throttled after retries.",
+                    raise LLMRateLimitError(
+                        f"Failed after {max_attempts} attempts: Provider Rate Limit Exceeded "
+                        f"({self.provider_name}, {model})."
                     ) from exc
-                if on_rate_limit_wait is not None:
+                if on_rate_limit_wait is not None and (
+                    isinstance(exc, RateLimitError) or self.provider_name != "ollama"
+                ):
                     await on_rate_limit_wait(
                         wait_sec,
                         f"waiting for provider rate limit ({wait_sec:.1f}s)",
@@ -423,7 +447,7 @@ class OpenAICompatibleProvider:
                 if res.text:
                     yield res.text
                 return
-            except SSRFError:
+            except (SSRFError, LLMEmptyResponseError):
                 raise
             except RateLimitError as exc:
                 wait_sec = parse_rate_limit_wait_seconds(
@@ -517,7 +541,7 @@ class OpenAICompatibleEmbeddingProvider:
                     else {}
                 )
                 await asyncio.sleep(parse_rate_limit_wait_seconds(headers, attempt=attempt))
-            except SSRFError:
+            except (SSRFError, LLMEmptyResponseError):
                 raise
             except (APIConnectionError, APITimeoutError) as exc:
                 if attempt >= 3:

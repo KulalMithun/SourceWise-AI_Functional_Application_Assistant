@@ -130,7 +130,7 @@ class ExtractedKnowledgeDTO(BaseModel):
     @field_validator("confidence", mode="before")
     @classmethod
     def _coerce_confidence(cls, v: Any) -> str:
-        if isinstance(v, (int, float)):
+        if isinstance(v, int | float):
             score = float(v) / 100.0 if v > 1 else float(v)
             if score >= 0.8:
                 return "high"
@@ -533,9 +533,9 @@ async def run_ingestion_pipeline(
                     f"(skipped {graph_result.skipped} edges due to missing source files)."
                 )
             else:
-                stages["build_graph"].detail_message = (
-                    f"Constructed {graph_result.inserted} dependency edges."
-                )
+                stages[
+                    "build_graph"
+                ].detail_message = f"Constructed {graph_result.inserted} dependency edges."
 
         await execute_stage("build_graph", _stage_graph)
 
@@ -771,9 +771,9 @@ async def run_ingestion_pipeline(
             total_files = len(src_files)
             for file_idx, sf in enumerate(src_files, start=1):
                 await _check_not_cancelled(db, run.id)
-                stages["llm_enrichment"].detail_message = (
-                    f"Enriching file {file_idx}/{total_files}: {sf.path}"
-                )
+                stages[
+                    "llm_enrichment"
+                ].detail_message = f"Enriching file {file_idx}/{total_files}: {sf.path}"
                 run.heartbeat_at = datetime.now(UTC)
                 if db.bind and db.bind.dialect.name == "postgresql":
                     await db.commit()

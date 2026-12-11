@@ -86,8 +86,10 @@ async def test_build_project_graph_filters_orphaned_evidence_file_ids(
     assert result.skipped >= 1
 
     rows = (
-        await db_session.execute(select(GraphEdge).where(GraphEdge.project_id == project.id))
-    ).scalars().all()
+        (await db_session.execute(select(GraphEdge).where(GraphEdge.project_id == project.id)))
+        .scalars()
+        .all()
+    )
     assert all(r.evidence_file_id == valid_sf.id for r in rows)
 
 
@@ -147,6 +149,8 @@ async def test_record_llm_usage_skips_missing_project_without_poisoning_tx(
     await db_session.commit()
 
     rows = (
-        await db_session.execute(select(LLMUsage).where(LLMUsage.project_id == project.id))
-    ).scalars().all()
+        (await db_session.execute(select(LLMUsage).where(LLMUsage.project_id == project.id)))
+        .scalars()
+        .all()
+    )
     assert len(rows) == 1

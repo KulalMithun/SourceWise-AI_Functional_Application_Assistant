@@ -386,7 +386,8 @@ _CHUNK_SUMMARY_SYSTEM = (
 )
 _MARKDOWN_FALLBACK_SYSTEM = (
     "You write a plain-language application brief in Markdown. "
-    "Use exact headings: ## Overview, ## Roles, ## Capabilities, ## Main Process, ## Key Rules, ## Unconfirmed. "
+    "Use exact headings: ## Overview, ## Roles, ## Capabilities, "
+    "## Main Process, ## Key Rules, ## Unconfirmed. "
     "Include [ev: file_path:Lstart-Lend] at the end of every bullet."
 )
 
@@ -438,7 +439,9 @@ def _build_evidence_inventory_prompt(
     )
 
 
-def _chunk_lines_by_tokens(lines: list[str], *, max_tokens_per_chunk: int = 1200) -> list[list[str]]:
+def _chunk_lines_by_tokens(
+    lines: list[str], *, max_tokens_per_chunk: int = 1200
+) -> list[list[str]]:
     """Split inventory lines into token-bounded chunks."""
     if not lines:
         return []
@@ -470,7 +473,9 @@ async def _summarize_inventory_chunk(
     max_tokens: int = 900,
     on_rate_limit_wait: RateLimitWaitCallback | None = None,
 ) -> tuple[list[str], list[LLMResult]]:
-    """Summarize one inventory chunk, sub-splitting or tightening prompt if output hits token limits."""
+    """Summarize one inventory chunk, sub-splitting or tightening the prompt
+    if the output hits token limits.
+    """
     concise_note = (
         "Be extra concise: output at most 5 short one-line bullets."
         if concise
@@ -539,7 +544,7 @@ async def _summarize_inventory_chunk(
             max_tokens=max_tokens,
             on_rate_limit_wait=on_rate_limit_wait,
         )
-        return left_txt + right_txt, [res] + left_res + right_res
+        return left_txt + right_txt, [res, *left_res, *right_res]
 
     return [res.text.strip()], [res]
 
@@ -638,7 +643,10 @@ def parse_markdown_to_summary_schema(
                 roles.append(PlainLanguageRole(name=role_name, can_do=[stmt], cannot_do=[]))
 
     pool = fallback_statements or [
-        CitedStatement(text="Verified application behavior extracted from repository.", evidence=[fallback_ref])
+        CitedStatement(
+            text="Verified application behavior extracted from repository.",
+            evidence=[fallback_ref],
+        )
     ]
     while len(overview) < 3:
         overview.append(pool[len(overview) % len(pool)])
@@ -720,7 +728,9 @@ async def generate_plain_language_summary(
     fallback_llm: LLMProvider | None = None,
     on_rate_limit_wait: RateLimitWaitCallback | None = None,
 ) -> tuple[PlainLanguageSummarySchema, list[LLMResult]]:
-    """Run chunked plain-language summary generation with JSON repair, model & Markdown fallbacks."""
+    """Run chunked plain-language summary generation with JSON repair, model & Markdown
+    fallbacks.
+    """
     inv_lines = _build_evidence_inventory_lines(
         items=items,
         ev_by_item=ev_by_item,
@@ -749,7 +759,8 @@ async def generate_plain_language_summary(
             partial_summaries.extend(chunk_texts)
             results.extend(chunk_results)
         synthesis_segments = [
-            "Combined partial summaries of verified application behavior (preserve [ev: path:Lstart-Lend]):",
+            "Combined partial summaries of verified application behavior "
+            "(preserve [ev: path:Lstart-Lend]):",
             *partial_summaries,
         ]
     else:
@@ -783,7 +794,7 @@ async def generate_plain_language_summary(
                 "\n\nPrevious draft failed verification checks. Fix these issues and retry:\n"
                 + "\n".join(f"- {issue}" for issue in last_issues[:10])
             )
-        # Fallback 1 (JSON + Repair on primary) -> Fallback 2 (Markdown on primary) -> Fallback 3 (Model Swap)
+        # Fallback 1 (JSON + Repair) -> Fallback 2 (Markdown) -> Fallback 3 (Model Swap)
         candidate: PlainLanguageSummarySchema | None = None
         res: LLMResult | None = None
         last_err: Exception | None = None
@@ -841,8 +852,8 @@ async def generate_plain_language_summary(
                             on_rate_limit_wait=on_rate_limit_wait,
                         )
                 else:
-                    if isinstance(last_err, (LLMRateLimitError, LLMEmptyResponseError)):
-                        raise last_err
+                    if isinstance(last_err, LLMRateLimitError | LLMEmptyResponseError):
+                        raise last_err from None
                     raise AppError(
                         status_code=502,
                         title="Plain-Language Summary Failed",
@@ -879,7 +890,9 @@ async def generate_plain_language_summary(
                 verified_pool.append(
                     CitedStatement(
                         text=text,
-                        evidence=[SummaryEvidenceRef(file_path=sf.path, line_start=ls, line_end=le)],
+                        evidence=[
+                            SummaryEvidenceRef(file_path=sf.path, line_start=ls, line_end=le)
+                        ],
                     )
                 )
         if not final_safe.overview and verified_pool:

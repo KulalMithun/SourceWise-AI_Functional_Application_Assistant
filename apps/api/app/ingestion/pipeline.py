@@ -130,7 +130,7 @@ class ExtractedKnowledgeDTO(BaseModel):
     @field_validator("confidence", mode="before")
     @classmethod
     def _coerce_confidence(cls, v: Any) -> str:
-        if isinstance(v, (int, float)):
+        if isinstance(v, int | float):
             score = float(v) / 100.0 if v > 1 else float(v)
             if score >= 0.8:
                 return "high"

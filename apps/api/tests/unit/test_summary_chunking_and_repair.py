@@ -328,7 +328,10 @@ class _SchemaEchoThenValidLLM:
         self.prompts.append(user_prompt)
         if self.calls == 1:
             return LLMResult(
-                text='{"$defs": {}, "type": "object", "properties": {"answer": {"type": "string"}}}',
+                text=(
+                    '{"$defs": {}, "type": "object", '
+                    '"properties": {"answer": {"type": "string"}}}'
+                ),
                 provider=self.provider_name,
                 model="qwen2.5-coder:7b",
                 input_tokens=10,

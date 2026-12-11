@@ -11,7 +11,10 @@ from app.db.session import dispose_db_engine, init_db_engine
 
 
 async def seed_database() -> None:
-    """Create initial production admin (from ADMIN_EMAIL/ADMIN_PASSWORD) and optional demo accounts."""
+    """Create the initial production admin and optional demo accounts.
+
+    Production admin credentials come from ADMIN_EMAIL and ADMIN_PASSWORD.
+    """
     settings = get_settings()
     has_prod_admin = bool(settings.admin_email.strip() and settings.admin_password.strip())
     if not has_prod_admin and not settings.allow_demo_accounts:

@@ -302,7 +302,8 @@ async def record_llm_usage(
         await target_db.flush()
         return True
 
-    # Use an isolated session for PostgreSQL so any FK/IntegrityError never rolls back the caller's tx.
+    # Use an isolated session for PostgreSQL so any FK/IntegrityError never rolls back the
+    # caller's transaction.
     # For in-memory SQLite test sessions, use a SAVEPOINT (begin_nested) on the test session.
     is_postgres = bool(db.bind and db.bind.dialect.name == "postgresql")
     if is_postgres:
@@ -437,7 +438,11 @@ def repair_json_text(raw: str) -> str:
         last_colon = repaired.rfind(":")
         boundary = max(last_comma, last_brace)
         if boundary > last_colon:
-            repaired = repaired[:boundary].rstrip() if repaired[boundary] == "," else repaired[: boundary + 1]
+            repaired = (
+                repaired[:boundary].rstrip()
+                if repaired[boundary] == ","
+                else repaired[: boundary + 1]
+            )
 
     for opener in reversed(stack):
         repaired += "}" if opener == "{" else "]"
@@ -472,8 +477,13 @@ async def _invoke_complete(
     return await provider.complete(**kwargs)
 
 
-def _example_value_for_annotation(annotation: Any, field_name: str, depth: int = 0) -> Any:
-    """Build a concrete literal example value from a Pydantic field annotation (never JSON Schema)."""
+def _example_value_for_annotation(
+    annotation: Any, field_name: str, depth: int = 0
+) -> Any:
+    """Build a concrete literal example value from a Pydantic field annotation.
+
+    This never returns JSON Schema.
+    """
     if depth > 4:
         return "..."
     origin = get_origin(annotation)
@@ -539,7 +549,7 @@ async def complete_structured_with_repair(
     fallback_provider: LLMProvider | None = None,
     on_rate_limit_wait: RateLimitWaitCallback | None = None,
 ) -> tuple[TModel, LLMResult]:
-    """Invoke LLM and validate Pydantic JSON output, repairing truncated JSON and falling back if needed."""
+    """Invoke LLM and validate Pydantic JSON output, repairing truncation and falling back."""
     effective_fallback = fallback_provider
     if effective_fallback is None and isinstance(provider, FallbackLLMProvider):
         effective_fallback = provider._fallback
@@ -579,7 +589,8 @@ async def complete_structured_with_repair(
                 )
                 if not res.text or not res.text.strip():
                     raise LLMEmptyResponseError(
-                        f"Provider '{target_provider.provider_name}' ({model_id}) returned an empty response."
+                        f"Provider '{target_provider.provider_name}' ({model_id}) returned "
+                        "an empty response."
                     )
             except (LLMRateLimitError, LLMEmptyResponseError) as exc:
                 last_exc = exc
@@ -600,7 +611,8 @@ async def complete_structured_with_repair(
                 if _is_json_schema_echo(payload_text):
                     schema_echo = True
                     last_exc = ValueError(
-                        "Model returned a JSON Schema definition ($defs / type: object) instead of data."
+                        "Model returned a JSON Schema definition ($defs / type: "
+                        "object) instead of data."
                     )
                     break
                 try:
@@ -620,17 +632,20 @@ async def complete_structured_with_repair(
                 await asyncio.sleep(0.5)
                 if schema_echo:
                     prompt_text = (
-                        "You returned a JSON Schema definition ($defs / type: object) instead of actual data. "
+                        "You returned a JSON Schema definition ($defs / type: object) "
+                        "instead of actual data. "
                         "Do NOT output schema metadata.\n"
                         f"{strict_suffix}\n"
-                        f"Fill in concrete values matching this exact JSON example:\n{example_json}\n\n"
+                        "Fill in concrete values matching this exact JSON example:\n"
+                        f"{example_json}\n\n"
                         f"Original task:\n{user_prompt[:3000]}"
                     )
                 else:
                     prompt_text = (
                         f"Your previous response failed validation:\n{last_exc}\n\n"
                         f"Previous output:\n{res.text[:2000]}\n\n"
-                        f"{strict_suffix}\nOutput a JSON object matching this exact example:\n{example_json}"
+                        f"{strict_suffix}\nOutput a JSON object matching this exact "
+                        f"example:\n{example_json}"
                     )
         assert last_exc is not None
         return last_exc
@@ -651,7 +666,7 @@ async def complete_structured_with_repair(
             return fallback_outcome
         primary_outcome = fallback_outcome
 
-    if isinstance(primary_outcome, (LLMRateLimitError, LLMEmptyResponseError)):
+    if isinstance(primary_outcome, LLMRateLimitError | LLMEmptyResponseError):
         raise primary_outcome
 
     raise AppError(

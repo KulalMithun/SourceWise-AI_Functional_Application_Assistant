@@ -740,9 +740,8 @@ async def generate_plain_language_summary(
     header_line = f"Project: {project_name}\nCommit: {commit_sha}"
     raw_inventory_text = "\n".join(inv_lines)
 
-    if (
-        llm.provider_name != "fake"
-        and (len(inv_lines) > 12 or estimate_token_count(raw_inventory_text) > 1400)
+    if llm.provider_name != "fake" and (
+        len(inv_lines) > 12 or estimate_token_count(raw_inventory_text) > 1400
     ):
         chunks = _chunk_lines_by_tokens(inv_lines, max_tokens_per_chunk=1200)
         partial_summaries: list[str] = []

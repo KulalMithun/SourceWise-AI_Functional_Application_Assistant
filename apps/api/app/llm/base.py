@@ -477,9 +477,7 @@ async def _invoke_complete(
     return await provider.complete(**kwargs)
 
 
-def _example_value_for_annotation(
-    annotation: Any, field_name: str, depth: int = 0
-) -> Any:
+def _example_value_for_annotation(annotation: Any, field_name: str, depth: int = 0) -> Any:
     """Build a concrete literal example value from a Pydantic field annotation.
 
     This never returns JSON Schema.

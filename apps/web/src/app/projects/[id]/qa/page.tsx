@@ -3,7 +3,16 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, HelpCircle, Plus, Send, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  HelpCircle,
+  Plus,
+  Send,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  X,
+} from "lucide-react";
 import { API_BASE_URL, ApiProblemError, apiRequest, getCookieValue } from "@/lib/api-client";
 import { AppShell } from "@/components/shell/AppShell";
 import { ProviderNotConfiguredNotice } from "@/components/shell/WorkspaceNotices";

@@ -106,9 +106,7 @@ export default function ProjectImpactPage() {
       }),
     onSuccess: async (_, deletedId) => {
       if (activeAnalysisId === deletedId) {
-        const remaining = (analysesQuery.data?.items || []).filter(
-          (item) => item.id !== deletedId
-        );
+        const remaining = (analysesQuery.data?.items || []).filter((item) => item.id !== deletedId);
         if (remaining[0]) {
           setIsComposingNew(false);
           setActiveAnalysisId(remaining[0].id);

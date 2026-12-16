@@ -113,6 +113,39 @@ async def create_conversation(
     }
 
 
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(
+    conversation_id: UUID,
+    project: Annotated[Project, Depends(get_authorized_project)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    """Delete a Q&A conversation thread and its messages."""
+    conv = (
+        await db.execute(
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.project_id == project.id,
+                Conversation.user_id == current_user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if conv is None:
+        raise AppError(status_code=404, title="Conversation Not Found", detail="Thread not found.")
+
+    await db.delete(conv)
+    await record_audit_event(
+        db,
+        organization_id=current_user.organization_id,
+        project_id=project.id,
+        actor_user_id=current_user.id,
+        action="qa.thread_deleted",
+        target_type="conversation",
+        target_id=str(conversation_id),
+    )
+    await db.commit()
+
+
 @router.get("/conversations/{conversation_id}/messages")
 async def get_conversation_messages(
     conversation_id: UUID,

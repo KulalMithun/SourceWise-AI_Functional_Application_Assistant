@@ -99,6 +99,15 @@ async def test_qa_impact_knowledge_and_doc_download(
     assert commit_sha != "fixture0001"
     assert len(brief.json()["modules"]) >= 4
 
+    regen = await client.post(
+        f"/api/v1/projects/{project.id}/brief/regenerate",
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert regen.status_code == 200
+    regen_plain = regen.json()["brief"].get("plain_summary")
+    assert isinstance(regen_plain, dict)
+    assert len(regen_plain.get("overview", [])) >= 1
+
     knowledge = await client.get(f"/api/v1/projects/{project.id}/knowledge?item_type=BusinessRule")
     assert knowledge.status_code == 200
     assert len(knowledge.json()["items"]) >= 1
@@ -258,3 +267,27 @@ async def test_qa_impact_knowledge_and_doc_download(
     history_resp = await client.get(f"/api/v1/projects/{project.id}/documents")
     assert history_resp.status_code == 200
     assert len(history_resp.json()) == 5
+
+    # 5. List & delete impact analysis thread, and delete Q&A thread
+    imp_list_resp = await client.get(f"/api/v1/projects/{project.id}/impact-analyses")
+    assert imp_list_resp.status_code == 200
+    assert any(item["id"] == imp["id"] for item in imp_list_resp.json()["items"])
+
+    imp_del_resp = await client.delete(
+        f"/api/v1/projects/{project.id}/impact-analyses/{imp['id']}",
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert imp_del_resp.status_code == 204
+    imp_list_after = await client.get(f"/api/v1/projects/{project.id}/impact-analyses")
+    assert imp_list_after.status_code == 200
+    assert all(item["id"] != imp["id"] for item in imp_list_after.json()["items"])
+
+    qa_del_resp = await client.delete(
+        f"/api/v1/projects/{project.id}/conversations/{conv_id}",
+        headers={CSRF_HEADER_NAME: csrf},
+    )
+    assert qa_del_resp.status_code == 204
+    qa_msgs_after = await client.get(
+        f"/api/v1/projects/{project.id}/conversations/{conv_id}/messages"
+    )
+    assert qa_msgs_after.status_code == 404

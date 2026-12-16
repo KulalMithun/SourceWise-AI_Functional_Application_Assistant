@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMutation } from "@tanstack/react-query";
-import { GitBranch } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { GitBranch, Plus, Trash2 } from "lucide-react";
 import { ApiProblemError, apiRequest } from "@/lib/api-client";
 import { AppShell } from "@/components/shell/AppShell";
 import { ProviderNotConfiguredNotice } from "@/components/shell/WorkspaceNotices";
@@ -15,6 +15,7 @@ import { ErrorState, LoadingSkeleton } from "@/components/ui/StatePanels";
 import { MermaidDiagram } from "@/components/evidence/MermaidDiagram";
 
 interface ImpactResponse {
+  id?: string;
   proposed_change: string;
   analyzed_commit_sha: string | null;
   llm_provider?: string | null;
@@ -47,11 +48,40 @@ interface ImpactResponse {
   }>;
 }
 
+interface ImpactAnalysisSummary {
+  id: string;
+  title: string;
+  proposed_change: string;
+  indicative_complexity: "Low" | "Medium" | "High";
+  complexity_score: number;
+  result: ImpactResponse;
+  created_at: string;
+  updated_at: string;
+}
+
 export default function ProjectImpactPage() {
   const params = useParams<{ id: string }>();
   const projectId = params.id;
+  const queryClient = useQueryClient();
+  const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(null);
+  const [isComposingNew, setIsComposingNew] = useState(false);
   const [proposedChange, setProposedChange] = useState("");
   const [result, setResult] = useState<ImpactResponse | null>(null);
+
+  const analysesQuery = useQuery({
+    queryKey: ["impact-analyses", projectId],
+    queryFn: () =>
+      apiRequest<{ items: ImpactAnalysisSummary[] }>(`/projects/${projectId}/impact-analyses`),
+  });
+
+  useEffect(() => {
+    const items = analysesQuery.data?.items || [];
+    if (!isComposingNew && !activeAnalysisId && items[0]) {
+      setActiveAnalysisId(items[0].id);
+      setResult(items[0].result);
+      setProposedChange(items[0].proposed_change);
+    }
+  }, [analysesQuery.data, activeAnalysisId, isComposingNew]);
 
   const analyzeMutation = useMutation({
     mutationFn: (text: string) =>
@@ -59,7 +89,39 @@ export default function ProjectImpactPage() {
         method: "POST",
         body: JSON.stringify({ proposed_change: text }),
       }),
-    onSuccess: (data) => setResult(data),
+    onSuccess: async (data) => {
+      setIsComposingNew(false);
+      setResult(data);
+      if (data.id) {
+        setActiveAnalysisId(data.id);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["impact-analyses", projectId] });
+    },
+  });
+
+  const deleteAnalysisMutation = useMutation({
+    mutationFn: (analysisId: string) =>
+      apiRequest<void>(`/projects/${projectId}/impact-analyses/${analysisId}`, {
+        method: "DELETE",
+      }),
+    onSuccess: async (_, deletedId) => {
+      if (activeAnalysisId === deletedId) {
+        const remaining = (analysesQuery.data?.items || []).filter(
+          (item) => item.id !== deletedId
+        );
+        if (remaining[0]) {
+          setIsComposingNew(false);
+          setActiveAnalysisId(remaining[0].id);
+          setResult(remaining[0].result);
+          setProposedChange(remaining[0].proposed_change);
+        } else {
+          setActiveAnalysisId(null);
+          setResult(null);
+          setProposedChange("");
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ["impact-analyses", projectId] });
+    },
   });
 
   function complexityTone(label: string) {
@@ -71,15 +133,69 @@ export default function ProjectImpactPage() {
   return (
     <AppShell projectId={projectId}>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-[20px] font-semibold text-text">Enhancement Impact Analysis</h1>
-          <p className="text-[13px] text-text-secondary">
-            Evaluate a proposed client change across frontend, backend, data model, roles, and
-            downstream dependencies.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-[20px] font-semibold text-text">Enhancement Impact Analysis</h1>
+            <p className="text-[13px] text-text-secondary">
+              Evaluate a proposed client change across frontend, backend, data model, roles, and
+              downstream dependencies.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setIsComposingNew(true);
+              setActiveAnalysisId(null);
+              setResult(null);
+              setProposedChange("");
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+            New thread
+          </Button>
         </div>
 
         <ProviderNotConfiguredNotice />
+
+        {(analysesQuery.data?.items || []).length > 0 ? (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {analysesQuery.data?.items.map((item) => (
+              <div
+                key={item.id}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-control border text-[12px] font-medium ${
+                  item.id === activeAnalysisId
+                    ? "border-accent bg-accent-tint text-accent"
+                    : "border-border bg-surface text-text-secondary hover:text-text"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsComposingNew(false);
+                    setActiveAnalysisId(item.id);
+                    setResult(item.result);
+                    setProposedChange(item.proposed_change);
+                  }}
+                  className="max-w-[260px] truncate px-2.5 py-1 text-left"
+                  title={item.title}
+                >
+                  {item.title}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete thread ${item.title}`}
+                  title="Delete thread"
+                  disabled={deleteAnalysisMutation.isPending}
+                  onClick={() => deleteAnalysisMutation.mutate(item.id)}
+                  className="mr-1 rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger disabled:opacity-50"
+                >
+                  <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
 
         <Panel className="p-4">
           <form

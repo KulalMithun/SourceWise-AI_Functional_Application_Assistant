@@ -6,8 +6,20 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_authorized_project, get_db
-from app.db.models import GraphEdge, KnowledgeEvidence, KnowledgeItem, Project, SourceFile
+from app.analysis.summary_verifier import build_and_save_project_plain_summary
+from app.api.deps import (
+    get_authorized_project,
+    get_db,
+    get_rate_limiter,
+    get_settings_dep,
+    require_non_viewer,
+)
+from app.core.config import Settings
+from app.core.exceptions import AppError
+from app.core.rate_limit import RateLimiter
+from app.db.models import GraphEdge, KnowledgeEvidence, KnowledgeItem, Project, SourceFile, User
+from app.llm.factory import resolve_providers_for_scope
+from app.services.audit_service import record_audit_event
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["Knowledge Explorer"])
 
@@ -156,6 +168,50 @@ async def get_project_brief(
         "integrations": integrations,
         "dependencies": dependencies,
     }
+
+
+@router.post("/brief/regenerate")
+async def regenerate_project_brief(
+    project: Annotated[Project, Depends(get_authorized_project)],
+    current_user: Annotated[User, Depends(require_non_viewer)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+) -> dict[str, Any]:
+    """Regenerate the plain-language functional summary from existing analyzed knowledge."""
+    await limiter.check(f"brief-regen:{current_user.id}:{project.id}", limit=10, window_seconds=60)
+    if project.status != "ready":
+        raise AppError(
+            status_code=409,
+            title="Project Not Ready",
+            detail="Run repository ingestion before regenerating the project summary.",
+        )
+
+    llm, _, _ = await resolve_providers_for_scope(
+        db,
+        settings=settings,
+        organization_id=project.organization_id,
+        project_id=project.id,
+    )
+    plain_summary = await build_and_save_project_plain_summary(
+        db,
+        project=project,
+        llm=llm,
+        settings=settings,
+        user_id=current_user.id,
+    )
+    await record_audit_event(
+        db,
+        organization_id=current_user.organization_id,
+        project_id=project.id,
+        actor_user_id=current_user.id,
+        action="project.brief_regenerated",
+        target_type="project",
+        target_id=str(project.id),
+        details={"overview_count": len(plain_summary.overview)},
+    )
+    await db.commit()
+    return await get_project_brief(project=project, db=db)
 
 
 @router.get("/knowledge")

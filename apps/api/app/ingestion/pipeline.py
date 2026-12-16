@@ -19,8 +19,8 @@ from app.analysis.extractors import parse_and_extract_file
 from app.analysis.graph_builder import build_project_graph
 from app.analysis.models import ParsedFileResult
 from app.analysis.summary_verifier import (
+    build_and_save_project_plain_summary,
     format_role_guard_title,
-    generate_plain_language_summary,
     humanize_route_to_business_action,
     synthesize_module_user_description,
 )
@@ -957,78 +957,15 @@ async def run_ingestion_pipeline(
         await execute_stage("llm_enrichment", _stage_enrichment)
 
         async def _stage_plain_summary() -> None:
-            await check_llm_budgets(
+            plain_summary = await build_and_save_project_plain_summary(
                 db,
-                settings=settings,
-                organization_id=project.organization_id,
-                project_id=project.id,
-            )
-            src_files = (
-                (await db.execute(select(SourceFile).where(SourceFile.project_id == project.id)))
-                .scalars()
-                .all()
-            )
-            src_by_path = {sf.path: sf for sf in src_files}
-            all_items = (
-                (
-                    await db.execute(
-                        select(KnowledgeItem).where(KnowledgeItem.project_id == project.id)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            evidences = (
-                (
-                    await db.execute(
-                        select(KnowledgeEvidence).where(KnowledgeEvidence.project_id == project.id)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            ev_by_item: dict[Any, list[KnowledgeEvidence]] = {}
-            for ev in evidences:
-                ev_by_item.setdefault(ev.knowledge_item_id, []).append(ev)
-
-            plain_summary, summary_results = await generate_plain_language_summary(
+                project=project,
                 llm=llm,
-                project_name=project.name,
+                settings=settings,
+                user_id=run.trigger_user_id,
                 commit_sha=run.commit_sha or "",
-                items=list(all_items),
-                ev_by_item=ev_by_item,
-                src_by_path=src_by_path,
                 on_rate_limit_wait=_make_rate_limit_cb("plain_language_summary"),
             )
-            for sres in summary_results:
-                await record_llm_usage(
-                    db,
-                    organization_id=project.organization_id,
-                    project_id=project.id,
-                    user_id=run.trigger_user_id,
-                    operation="plain_language_summary",
-                    prompt_version=PROMPT_VERSION,
-                    result=sres,
-                )
-
-            langs = sorted({f.language for f in src_files})
-            frameworks = sorted({f.framework for f in src_files if f.framework})
-            purpose_text = " ".join(stmt.text for stmt in plain_summary.overview[:2]) or (
-                f"Plain-language summary of verified behavior for {project.name}."
-            )
-            project.brief_json = {
-                "purpose": purpose_text,
-                "major_capabilities": [c.text for c in plain_summary.capabilities],
-                "key_workflows": [s.text for s in plain_summary.main_process],
-                "plain_summary": plain_summary.model_dump(),
-                "technical_snapshot": {
-                    "languages": langs,
-                    "frameworks": frameworks,
-                    "file_count": len(src_files),
-                    "commit_sha": run.commit_sha,
-                    "has_fallback_files": any(f.is_fallback_parsed for f in src_files),
-                },
-            }
             stages["plain_language_summary"].detail_message = (
                 f"Verified {len(plain_summary.overview)} overview sentences and "
                 f"{len(plain_summary.roles)} role profiles."
@@ -1049,7 +986,7 @@ async def run_ingestion_pipeline(
                 .all()
             )
 
-            target_dims = int(getattr(embedder, "dimensions", 384))
+            target_dims = getattr(embedder, "dimensions", 384)
             embedding_changed = (
                 project.embedding_model != embedder.model_name
                 or project.embedding_dimensions != target_dims
@@ -1099,7 +1036,7 @@ async def run_ingestion_pipeline(
         await execute_stage("embed_and_index", _stage_embed)
 
         async def _stage_ready() -> None:
-            mod_count = int(
+            mod_count = len(
                 (
                     await db.execute(
                         select(KnowledgeItem.id).where(
@@ -1110,9 +1047,8 @@ async def run_ingestion_pipeline(
                 )
                 .scalars()
                 .all()
-                .__len__()
             )
-            rule_count = int(
+            rule_count = len(
                 (
                     await db.execute(
                         select(KnowledgeItem.id).where(
@@ -1125,7 +1061,6 @@ async def run_ingestion_pipeline(
                 )
                 .scalars()
                 .all()
-                .__len__()
             )
             project.analyzed_commit_sha = run.commit_sha
             project.analyzed_at = datetime.now(UTC)

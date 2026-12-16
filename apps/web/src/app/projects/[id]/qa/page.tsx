@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, HelpCircle, Plus, Send, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { AlertTriangle, HelpCircle, Plus, Send, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
 import { API_BASE_URL, ApiProblemError, apiRequest, getCookieValue } from "@/lib/api-client";
 import { AppShell } from "@/components/shell/AppShell";
 import { ProviderNotConfiguredNotice } from "@/components/shell/WorkspaceNotices";
@@ -143,6 +143,24 @@ export default function ProjectQAPage() {
     },
   });
 
+  const deleteConvMutation = useMutation({
+    mutationFn: (conversationId: string) =>
+      apiRequest<void>(`/projects/${projectId}/conversations/${conversationId}`, {
+        method: "DELETE",
+      }),
+    onSuccess: async (_, deletedId) => {
+      if (activeConvId === deletedId) {
+        const remaining = (convsQuery.data?.items || []).filter((c) => c.id !== deletedId);
+        setActiveConvId(remaining[0]?.id ?? null);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["conversations", projectId] });
+      queryClient.removeQueries({ queryKey: ["messages", projectId, deletedId] });
+    },
+    onError: (err) => {
+      setAskError(err instanceof Error ? err.message : "Failed to delete thread.");
+    },
+  });
+
   async function handleAsk(e: React.FormEvent) {
     e.preventDefault();
     const q = question.trim();
@@ -261,18 +279,33 @@ export default function ProjectQAPage() {
             {(convsQuery.data?.items || []).length > 0 ? (
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 {convsQuery.data?.items.map((c) => (
-                  <button
+                  <div
                     key={c.id}
-                    type="button"
-                    onClick={() => setActiveConvId(c.id)}
-                    className={`shrink-0 rounded-control border px-2.5 py-1 text-[12px] font-medium ${
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-control border text-[12px] font-medium ${
                       c.id === activeConvId
                         ? "border-accent bg-accent-tint text-accent"
                         : "border-border bg-surface text-text-secondary hover:text-text"
                     }`}
                   >
-                    {c.title}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveConvId(c.id)}
+                      className="max-w-[260px] truncate px-2.5 py-1 text-left"
+                      title={c.title}
+                    >
+                      {c.title}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete thread ${c.title}`}
+                      title="Delete thread"
+                      disabled={deleteConvMutation.isPending}
+                      onClick={() => deleteConvMutation.mutate(c.id)}
+                      className="mr-1 rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                    </button>
+                  </div>
                 ))}
               </div>
             ) : null}

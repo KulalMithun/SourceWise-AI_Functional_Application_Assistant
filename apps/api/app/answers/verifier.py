@@ -10,6 +10,8 @@ from app.db.models import Project, SourceFile
 from app.services.git_provider import build_source_permalink
 
 _WS_RE = re.compile(r"\s+")
+_LINE_PREFIX_RE = re.compile(r"(?m)^\s*\d+:\s?")
+_PATH_PREFIX_RE = re.compile(r"^\.?/+")
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,28 @@ def _normalize_ws(text: str) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
+def _find_snippet_line_range(lines: list[str], needle: str) -> tuple[int, int] | None:
+    """Locate a normalized verbatim snippet anywhere in lines, returning 1-based (start, end)."""
+    if len(needle) < 12 or not lines:
+        return None
+    full_norm = _normalize_ws("\n".join(lines))
+    if needle not in full_norm:
+        return None
+    for idx in range(len(lines)):
+        # Match single line or multi-line span up to 15 lines
+        acc: list[str] = []
+        for end_idx in range(idx, min(len(lines), idx + 15)):
+            acc.append(lines[end_idx])
+            if needle in _normalize_ws("\n".join(acc)):
+                start_idx = idx
+                while start_idx < end_idx and needle in _normalize_ws(
+                    "\n".join(lines[start_idx + 1 : end_idx + 1])
+                ):
+                    start_idx += 1
+                return start_idx + 1, end_idx + 1
+    return None
+
+
 async def verify_citations(
     db: AsyncSession,
     *,
@@ -77,7 +101,8 @@ async def verify_citations(
     has_fallback = False
 
     for cand in candidates:
-        sf = files_by_path.get(cand.file_path)
+        norm_path = _PATH_PREFIX_RE.sub("", cand.file_path.strip())
+        sf = files_by_path.get(cand.file_path) or files_by_path.get(norm_path)
         if sf is None:
             rejected_count += 1
             verified_list.append(
@@ -95,39 +120,50 @@ async def verify_citations(
             continue
 
         lines = sf.content.splitlines()
-        if cand.line_start < 1 or cand.line_end < cand.line_start or cand.line_start > len(lines):
-            rejected_count += 1
-            verified_list.append(
-                VerifiedCitation(
-                    file_path=cand.file_path,
-                    symbol_name=cand.symbol_name,
-                    line_start=cand.line_start,
-                    line_end=cand.line_end,
-                    quoted_snippet=cand.quoted_snippet,
-                    verified=False,
-                    verification_note="Line range is out of bounds for file.",
-                    permalink_url=None,
-                )
+        cleaned_snippet = _LINE_PREFIX_RE.sub("", cand.quoted_snippet)
+        candidate_needles = [
+            n for n in (_normalize_ws(cand.quoted_snippet), _normalize_ws(cleaned_snippet)) if n
+        ]
+
+        matched_start = cand.line_start
+        matched_end = min(len(lines), cand.line_end)
+        matched = False
+
+        if 1 <= cand.line_start <= cand.line_end and cand.line_start <= len(lines):
+            win_start = max(1, cand.line_start - 5)
+            win_end = min(len(lines), cand.line_end + 5)
+            window_text = _normalize_ws("\n".join(lines[win_start - 1 : win_end]))
+            if any(n in window_text for n in candidate_needles):
+                matched = True
+
+        if not matched:
+            for n in candidate_needles:
+                located = _find_snippet_line_range(lines, n)
+                if located is not None:
+                    matched_start, matched_end = located
+                    matched = True
+                    break
+
+        if not matched:
+            is_oob = (
+                cand.line_start < 1
+                or cand.line_end < cand.line_start
+                or cand.line_start > len(lines)
             )
-            continue
-
-        # Check verbatim snippet inside [line_start - 5, line_end + 5] window
-        win_start = max(1, cand.line_start - 5)
-        win_end = min(len(lines), cand.line_end + 5)
-        window_text = _normalize_ws("\n".join(lines[win_start - 1 : win_end]))
-        needle = _normalize_ws(cand.quoted_snippet)
-
-        if not needle or needle not in window_text:
             rejected_count += 1
             verified_list.append(
                 VerifiedCitation(
-                    file_path=cand.file_path,
+                    file_path=sf.path,
                     symbol_name=cand.symbol_name,
                     line_start=cand.line_start,
                     line_end=cand.line_end,
                     quoted_snippet=cand.quoted_snippet,
                     verified=False,
-                    verification_note="Quoted snippet did not match source lines.",
+                    verification_note=(
+                        "Line range is out of bounds for file."
+                        if is_oob
+                        else "Quoted snippet did not match source lines."
+                    ),
                     permalink_url=None,
                 )
             )
@@ -142,16 +178,16 @@ async def verify_citations(
                 provider="gitlab" if project.provider == "gitlab" else "github",
                 repo_url=project.repo_url,
                 commit_sha=project.analyzed_commit_sha,
-                file_path=cand.file_path,
-                line_start=cand.line_start,
-                line_end=min(len(lines), cand.line_end),
+                file_path=sf.path,
+                line_start=matched_start,
+                line_end=matched_end,
             )
         verified_list.append(
             VerifiedCitation(
-                file_path=cand.file_path,
+                file_path=sf.path,
                 symbol_name=cand.symbol_name,
-                line_start=cand.line_start,
-                line_end=min(len(lines), cand.line_end),
+                line_start=matched_start,
+                line_end=matched_end,
                 quoted_snippet=cand.quoted_snippet,
                 verified=True,
                 verification_note="Verified at pinned commit.",

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
-from app.db.models import KnowledgeEvidence, KnowledgeItem, SourceFile
+from app.db.models import KnowledgeEvidence, KnowledgeItem, Project, SourceFile
 from app.llm.base import (
     FallbackLLMProvider,
     LLMEmptyResponseError,
@@ -19,11 +22,16 @@ from app.llm.base import (
     _invoke_complete,
     active_model_for_provider,
     budget_prompt_segments,
+    check_llm_budgets,
     complete_structured_with_repair,
     estimate_token_count,
+    record_llm_usage,
 )
 from app.llm.rate_limit import RateLimitWaitCallback
-from app.prompts.v1 import PLAIN_LANGUAGE_SUMMARY_SYSTEM
+from app.prompts.v1 import PLAIN_LANGUAGE_SUMMARY_SYSTEM, PROMPT_VERSION
+
+if TYPE_CHECKING:
+    from app.core.config import Settings
 
 logger = get_logger(__name__)
 
@@ -261,7 +269,11 @@ def detect_technical_jargon(text: str, known_files: set[str] | None = None) -> s
     if known_files:
         for path in known_files:
             base = path.rsplit("/", 1)[-1]
-            if base in text or path in text:
+            if path in text:
+                return f"mentions file {base}"
+            if "." in base and base in text:
+                return f"mentions file {base}"
+            if len(base) >= 4 and re.search(rf"\b{re.escape(base)}\b", text):
                 return f"mentions file {base}"
     return None
 
@@ -273,15 +285,23 @@ def _filter_valid_refs(
     valid: list[SummaryEvidenceRef] = []
     seen: set[tuple[str, int, int]] = set()
     for ref in refs:
-        sf = src_by_path.get(ref.file_path)
+        norm_path = re.sub(r"^\.?/+", "", ref.file_path.strip())
+        sf = src_by_path.get(ref.file_path) or src_by_path.get(norm_path)
         if sf is None:
             continue
-        if ref.line_start < 1 or ref.line_end < ref.line_start or ref.line_end > sf.line_count:
+        if ref.line_start < 1 or ref.line_end < ref.line_start or ref.line_start > sf.line_count:
             continue
-        key = (ref.file_path, ref.line_start, ref.line_end)
+        clamped_end = min(ref.line_end, sf.line_count)
+        key = (sf.path, ref.line_start, clamped_end)
         if key not in seen:
             seen.add(key)
-            valid.append(ref)
+            valid.append(
+                SummaryEvidenceRef(
+                    file_path=sf.path,
+                    line_start=ref.line_start,
+                    line_end=clamped_end,
+                )
+            )
     return valid
 
 
@@ -872,9 +892,27 @@ async def generate_plain_language_summary(
     final_safe, _ = validate_plain_summary_with_feedback(
         last_candidate, src_by_path, move_unverified=True
     )
-    if not final_safe.overview or not final_safe.main_process:
-        verified_pool: list[CitedStatement] = []
-        for it in items:
+    if (
+        not final_safe.overview
+        or not final_safe.main_process
+        or not final_safe.key_rules
+        or not final_safe.capabilities
+    ):
+        type_priority = {
+            "Workflow": 0,
+            "BusinessRule": 1,
+            "Validation": 2,
+            "Role": 3,
+            "Permission": 4,
+            "Integration": 5,
+            "Entity": 6,
+            "Module": 7,
+        }
+        ordered_items = sorted(items, key=lambda x: type_priority.get(x.item_type, 8))
+        verified_pool: list[tuple[str, CitedStatement]] = []
+        fallback_pool: list[tuple[str, CitedStatement]] = []
+        known_set = set(src_by_path.keys())
+        for it in ordered_items:
             evs = ev_by_item.get(it.id, [])
             if not evs:
                 continue
@@ -885,31 +923,109 @@ async def generate_plain_language_summary(
             ls = max(1, min(ev.line_start, sf.line_count))
             le = max(ls, min(ev.line_end, sf.line_count))
             text = _humanize_code_identifiers((it.summary or it.title or "").strip())
-            if len(text) >= 5 and not detect_technical_jargon(text, set(src_by_path.keys())):
-                verified_pool.append(
-                    CitedStatement(
-                        text=text,
-                        evidence=[
-                            SummaryEvidenceRef(file_path=sf.path, line_start=ls, line_end=le)
-                        ],
-                    )
+            if len(text) >= 5 and not detect_technical_jargon(text, known_set):
+                stmt = CitedStatement(
+                    text=text,
+                    evidence=[SummaryEvidenceRef(file_path=sf.path, line_start=ls, line_end=le)],
                 )
-        if not final_safe.overview and verified_pool:
+                if len(text.split()) >= 4:
+                    verified_pool.append((it.item_type, stmt))
+                else:
+                    fallback_pool.append((it.item_type, stmt))
+        combined_pool = verified_pool or fallback_pool
+        all_stmts = [s for _, s in combined_pool]
+        rule_stmts = [s for t, s in combined_pool if t in {"BusinessRule", "Validation"}]
+        cap_stmts = [s for t, s in combined_pool if t in {"Workflow", "Integration", "Entity"}]
+        if all_stmts or rule_stmts or cap_stmts:
             final_safe = PlainLanguageSummarySchema.model_construct(
-                overview=verified_pool[:3],
+                overview=final_safe.overview or all_stmts[:3],
                 roles=final_safe.roles,
-                capabilities=final_safe.capabilities,
-                main_process=final_safe.main_process or verified_pool[:5],
-                key_rules=final_safe.key_rules,
-                unconfirmed=final_safe.unconfirmed,
-            )
-        elif not final_safe.main_process and verified_pool:
-            final_safe = PlainLanguageSummarySchema.model_construct(
-                overview=final_safe.overview,
-                roles=final_safe.roles,
-                capabilities=final_safe.capabilities,
-                main_process=verified_pool[:5],
-                key_rules=final_safe.key_rules,
+                capabilities=final_safe.capabilities or cap_stmts[:6],
+                main_process=final_safe.main_process or all_stmts[:5],
+                key_rules=final_safe.key_rules or rule_stmts[:5],
                 unconfirmed=final_safe.unconfirmed,
             )
     return final_safe, results
+
+
+async def build_and_save_project_plain_summary(
+    db: AsyncSession,
+    *,
+    project: Project,
+    llm: LLMProvider,
+    settings: Settings,
+    user_id: UUID | None,
+    commit_sha: str | None = None,
+    on_rate_limit_wait: RateLimitWaitCallback | None = None,
+) -> PlainLanguageSummarySchema:
+    """Generate, verify, and persist the plain-language functional brief for a project."""
+    await check_llm_budgets(
+        db,
+        settings=settings,
+        organization_id=project.organization_id,
+        project_id=project.id,
+    )
+    src_files = (
+        (await db.execute(select(SourceFile).where(SourceFile.project_id == project.id)))
+        .scalars()
+        .all()
+    )
+    src_by_path = {sf.path: sf for sf in src_files}
+    all_items = (
+        (await db.execute(select(KnowledgeItem).where(KnowledgeItem.project_id == project.id)))
+        .scalars()
+        .all()
+    )
+    evidences = (
+        (
+            await db.execute(
+                select(KnowledgeEvidence).where(KnowledgeEvidence.project_id == project.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ev_by_item: dict[Any, list[KnowledgeEvidence]] = {}
+    for ev in evidences:
+        ev_by_item.setdefault(ev.knowledge_item_id, []).append(ev)
+
+    effective_sha = commit_sha if commit_sha is not None else (project.analyzed_commit_sha or "")
+    plain_summary, summary_results = await generate_plain_language_summary(
+        llm=llm,
+        project_name=project.name,
+        commit_sha=effective_sha,
+        items=list(all_items),
+        ev_by_item=ev_by_item,
+        src_by_path=src_by_path,
+        on_rate_limit_wait=on_rate_limit_wait,
+    )
+    for sres in summary_results:
+        await record_llm_usage(
+            db,
+            organization_id=project.organization_id,
+            project_id=project.id,
+            user_id=user_id,
+            operation="plain_language_summary",
+            prompt_version=PROMPT_VERSION,
+            result=sres,
+        )
+
+    langs = sorted({f.language for f in src_files})
+    frameworks = sorted({f.framework for f in src_files if f.framework})
+    purpose_text = " ".join(stmt.text for stmt in plain_summary.overview[:2]) or (
+        f"Plain-language summary of verified behavior for {project.name}."
+    )
+    project.brief_json = {
+        "purpose": purpose_text,
+        "major_capabilities": [c.text for c in plain_summary.capabilities],
+        "key_workflows": [s.text for s in plain_summary.main_process],
+        "plain_summary": plain_summary.model_dump(),
+        "technical_snapshot": {
+            "languages": langs,
+            "frameworks": frameworks,
+            "file_count": len(src_files),
+            "commit_sha": commit_sha if commit_sha is not None else project.analyzed_commit_sha,
+            "has_fallback_files": any(f.is_fallback_parsed for f in src_files),
+        },
+    }
+    return plain_summary

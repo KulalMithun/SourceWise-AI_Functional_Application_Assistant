@@ -77,6 +77,24 @@ class FinalQAAnswer(BaseModel):
     llm_model: str | None = None
 
 
+_INSUFFICIENT_EVIDENCE_PHRASES = (
+    "not enough evidence",
+    "not enough verified",
+    "insufficient evidence",
+    "cannot answer this question",
+    "unable to answer",
+    "does not contain enough",
+    "no evidence in the",
+)
+
+
+def _looks_like_insufficient_evidence(text: str) -> bool:
+    lower = text.strip().lower()
+    if not lower:
+        return True
+    return any(phrase in lower for phrase in _INSUFFICIENT_EVIDENCE_PHRASES)
+
+
 def classify_question(question: str) -> str:
     """Classify functional question into behavior, rule, module, support, or impact."""
     q = question.lower()
@@ -205,6 +223,8 @@ async def answer_functional_question(
         for k in knowledge
         if any(tok in f"{k['title']} {k['summary']} {k['module']}".lower() for tok in q_tokens)
     ][:12]
+    if not relevant_knowledge and knowledge:
+        relevant_knowledge = knowledge[:12]
 
     prompt_parts = [
         f"Project: {project.name} (commit: {project.analyzed_commit_sha or 'unknown'})",
@@ -264,6 +284,35 @@ async def answer_functional_question(
         result=llm_res,
     )
 
+    if not draft.citations and not draft.is_not_enough_evidence and evidence_blocks:
+        citation_retry_prompt = (
+            f"{budgeted_prompt}\n\n"
+            "IMPORTANT: Your previous JSON response had an empty 'citations' array. "
+            "You MUST include at least 1 citation in 'citations' with an exact 'file_path', "
+            "'line_start', 'line_end', and a verbatim 'quoted_snippet' copied from "
+            "the <untrusted_repo_data> blocks above (without the line number prefix)."
+        )
+        retry_draft, retry_res = await complete_structured_with_repair(
+            llm,
+            system_prompt=QA_SYNTHESIS_SYSTEM,
+            user_prompt=citation_retry_prompt,
+            schema=StructuredQADraft,
+            tier="strong",
+            max_tokens=2400,
+        )
+        await record_llm_usage(
+            db,
+            organization_id=project.organization_id,
+            project_id=project.id,
+            user_id=user_id,
+            operation="qa_answer_citation_retry",
+            prompt_version=PROMPT_VERSION,
+            result=retry_res,
+        )
+        if retry_draft.citations:
+            draft = retry_draft
+            llm_res = retry_res
+
     report = await verify_citations(
         db,
         project=project,
@@ -281,7 +330,15 @@ async def answer_functional_question(
         allow_empty_without_rejection=draft.is_not_enough_evidence,
     )
 
-    is_nee = draft.is_not_enough_evidence or report.force_not_enough_evidence
+    contradictory_nee = (
+        draft.is_not_enough_evidence
+        and not report.force_not_enough_evidence
+        and report.valid_count > 0
+        and not _looks_like_insufficient_evidence(draft.short_answer)
+    )
+    is_nee = (
+        draft.is_not_enough_evidence and not contradictory_nee
+    ) or report.force_not_enough_evidence
     verified_citations = [
         {
             "file_path": vc.file_path,

@@ -361,6 +361,28 @@ class Conversation(Base, UUIDTimestampMixin):
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
 
 
+class ImpactAnalysis(Base, UUIDTimestampMixin):
+    __tablename__ = "impact_analyses"
+    __table_args__ = (
+        Index("ix_impact_analyses_project_user_created", "project_id", "user_id", "created_at"),
+    )
+
+    project_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(256), nullable=False)
+    proposed_change: Mapped[str] = mapped_column(Text, nullable=False)
+    indicative_complexity: Mapped[str] = mapped_column(String(32), nullable=False)
+    complexity_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    result_json: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, nullable=False)
+
+
 class Message(Base, UUIDTimestampMixin):
     __tablename__ = "messages"
     __table_args__ = (Index("ix_messages_conv_created", "conversation_id", "created_at"),)

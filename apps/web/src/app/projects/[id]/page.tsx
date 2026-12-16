@@ -153,6 +153,14 @@ export default function ProjectBriefPage() {
     },
   });
 
+  const regenerateSummaryMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<BriefResponse>(`/projects/${projectId}/brief/regenerate`, { method: "POST" }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["project-brief", projectId], updated);
+    },
+  });
+
   const plainSummary = data?.brief.plain_summary;
 
   return (
@@ -238,6 +246,16 @@ export default function ProjectBriefPage() {
             <>
               <ProviderNotConfiguredNotice />
               <ReindexRequiredBanner project={projectQuery.data} />
+              {regenerateSummaryMutation.isError ? (
+                <PartialFailureBanner
+                  title="Could not regenerate summary"
+                  detail={
+                    regenerateSummaryMutation.error instanceof ApiProblemError
+                      ? regenerateSummaryMutation.error.detail
+                      : "Failed to regenerate plain-language summary. Please try again."
+                  }
+                />
+              ) : null}
               {/* 1. Plain-language summary at the top */}
               {plainSummary ? (
                 <section aria-label="Plain language summary" className="space-y-4">
@@ -245,7 +263,29 @@ export default function ProjectBriefPage() {
                     <PanelHeader
                       title="Functional Brief Overview"
                       description="Verified overview of what this application does."
-                      actions={<Badge tone="accent">Executive Brief</Badge>}
+                      actions={
+                        <>
+                          <Badge tone="accent">Executive Brief</Badge>
+                          {canModify ? (
+                            <button
+                              type="button"
+                              disabled={regenerateSummaryMutation.isPending}
+                              onClick={() => regenerateSummaryMutation.mutate()}
+                              title="Regenerate plain-language summary"
+                              aria-label="Regenerate summary"
+                              className="inline-flex h-7 items-center gap-1.5 rounded-control border border-border bg-surface px-2.5 text-[12px] font-medium text-text-secondary shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${regenerateSummaryMutation.isPending ? "animate-spin" : ""}`}
+                                strokeWidth={1.75}
+                              />
+                              {regenerateSummaryMutation.isPending
+                                ? "Regenerating..."
+                                : "Regenerate"}
+                            </button>
+                          ) : null}
+                        </>
+                      }
                     />
                     <div className="divide-y divide-border/70">
                       {plainSummary.overview.map((stmt, idx) => (
@@ -415,7 +455,38 @@ export default function ProjectBriefPage() {
                     </Panel>
                   ) : null}
                 </section>
-              ) : null}
+              ) : (
+                <Panel className="border-accent/25 bg-accent-tint shadow-elev-1">
+                  <PanelHeader
+                    title="Functional Brief Overview"
+                    description="Verified overview of what this application does."
+                    actions={
+                      canModify ? (
+                        <button
+                          type="button"
+                          disabled={regenerateSummaryMutation.isPending}
+                          onClick={() => regenerateSummaryMutation.mutate()}
+                          title="Generate plain-language summary"
+                          aria-label="Generate summary"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-control border border-border bg-surface px-2.5 text-[12px] font-medium text-text-secondary shadow-elev-1 transition-colors duration-[var(--motion-fast)] hover:bg-surface-subtle hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${regenerateSummaryMutation.isPending ? "animate-spin" : ""}`}
+                            strokeWidth={1.75}
+                          />
+                          {regenerateSummaryMutation.isPending
+                            ? "Generating..."
+                            : "Generate summary"}
+                        </button>
+                      ) : null
+                    }
+                  />
+                  <p className="px-5 py-4 text-[14px] text-text-secondary">
+                    {data.brief.purpose ||
+                      "No plain-language summary is available yet. Generate one from the analyzed codebase."}
+                  </p>
+                </Panel>
+              )}
 
               {/* 2. Stat tiles */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

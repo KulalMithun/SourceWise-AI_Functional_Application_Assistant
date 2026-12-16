@@ -374,3 +374,12 @@ async def test_literal_example_and_schema_echo_filter() -> None:
     assert "$defs" not in llm.prompts[0].split("Analyze file.")[0]
     assert "JSON Schema definition" in llm.prompts[1]
     assert parsed.answer == "Concrete data"
+
+
+def test_build_literal_json_example_respects_false_bool_default() -> None:
+    from app.answers.agent import StructuredQADraft
+
+    example_text = build_literal_json_example(StructuredQADraft)
+    parsed = json.loads(example_text)
+    assert parsed["is_not_enough_evidence"] is False
+    assert parsed["confidence"] == "medium"

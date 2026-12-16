@@ -122,18 +122,35 @@ async def hybrid_search_chunks(
         ).all()
         vector_ranked = [(row[0], float(row[1])) for row in vec_rows]
 
-        fts_sql = text(
-            """
-            SELECT id, ts_rank_cd(search_tsv, plainto_tsquery('english', :q)) AS rank
-            FROM chunks
-            WHERE project_id = :pid
-              AND search_tsv @@ plainto_tsquery('english', :q)
-            ORDER BY rank DESC
-            LIMIT :lim
-            """
-        )
+        q_terms, _ = _tokenize_query(query)
+        or_terms = sorted(t for t in q_terms if t.isalnum())
+        if or_terms:
+            fts_query_str = " OR ".join(or_terms)
+            fts_sql = text(
+                """
+                SELECT id, ts_rank_cd(search_tsv, websearch_to_tsquery('english', :q)) AS rank
+                FROM chunks
+                WHERE project_id = :pid
+                  AND search_tsv @@ websearch_to_tsquery('english', :q)
+                ORDER BY rank DESC
+                LIMIT :lim
+                """
+            )
+            fts_param = fts_query_str
+        else:
+            fts_sql = text(
+                """
+                SELECT id, ts_rank_cd(search_tsv, plainto_tsquery('english', :q)) AS rank
+                FROM chunks
+                WHERE project_id = :pid
+                  AND search_tsv @@ plainto_tsquery('english', :q)
+                ORDER BY rank DESC
+                LIMIT :lim
+                """
+            )
+            fts_param = query
         fts_rows = (
-            await db.execute(fts_sql, {"pid": project_id, "q": query, "lim": top_k * 3})
+            await db.execute(fts_sql, {"pid": project_id, "q": fts_param, "lim": top_k * 3})
         ).all()
         fts_ranked = [(row[0], float(row[1])) for row in fts_rows]
         all_rows = (

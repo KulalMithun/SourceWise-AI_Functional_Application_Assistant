@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol, TypeVar, get_args, get_origin
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
+from pydantic_core import PydanticUndefined
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -503,7 +504,7 @@ def _example_value_for_annotation(annotation: Any, field_name: str, depth: int =
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return _build_literal_example_dict(annotation, depth + 1)
     if annotation is bool:
-        return True
+        return False
     if annotation is int:
         return 1
     if annotation is float:
@@ -514,7 +515,14 @@ def _example_value_for_annotation(annotation: Any, field_name: str, depth: int =
 def _build_literal_example_dict(schema: type[BaseModel], depth: int = 0) -> dict[str, Any]:
     example: dict[str, Any] = {}
     for name, field_info in schema.model_fields.items():
-        example[name] = _example_value_for_annotation(field_info.annotation, name, depth)
+        default = field_info.default
+        if default is not PydanticUndefined and (
+            isinstance(default, bool | int | float)
+            or (isinstance(default, str) and bool(default.strip()))
+        ):
+            example[name] = default
+        else:
+            example[name] = _example_value_for_annotation(field_info.annotation, name, depth)
     return example
 
 
